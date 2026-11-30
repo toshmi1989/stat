@@ -159,7 +159,7 @@ async function dashboard(silent) {
     <div id="alerts" data-keep></div>
     <div id="emscard" data-keep></div>
     ${NO_OCC ? rankCard : `<div class="grid2"><div class="card"><h2>${OCC_EST ? T("Нагрузка по регионам (расч.)") : T("Нагрузка по регионам")}</h2><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div>${rankCard}</div>`}
-    <div class="card"><div class="row"><h2>${T("Регионы")}</h2><div class="seg" id="rt-v"><button data-v="data" class="${RT_VIEW === "data" ? "on" : ""}">${T("Показатели")}</button><button data-v="sum" class="${RT_VIEW === "sum" ? "on" : ""}">${T("Сводка")}</button></div><input id="rt-q" placeholder="${T("Поиск")}" class="right"></div><div class="scroll-x" id="rt" data-keep></div></div>
+    <div class="card"><div class="row"><h2>${T("Регионы")}</h2><div class="seg" id="rt-v"><button data-v="data" class="${RT_VIEW === "data" ? "on" : ""}">${T("Показатели")}</button><button data-v="sum" class="${RT_VIEW === "sum" ? "on" : ""}">${T("Сводка")}</button><button data-v="ems" class="${RT_VIEW === "ems" ? "on" : ""}">🚑 ${T("Скорая")}</button></div><input id="rt-q" placeholder="${T("Поиск")}" class="right"></div><div class="scroll-x" id="rt" data-keep></div></div>
     <div class="grid2"><div class="card"><h3>${T("Динамика")}</h3><div class="lbl">${T("Показатель")}</div><div class="chips" id="dyn-m" data-keep></div><div class="lbl">${T("Сравнить регионы")} <span class="muted">${T("(до 5)")}</span></div><div class="chips" id="dyn-r" data-keep></div><div id="dyn" data-keep></div></div>
     <div class="card"><h3>${T("Госпитализации и выписки")}</h3><div id="hd" data-keep></div></div></div>
     ${NO_OCC ? "" : `<div class="card"><h3>${T("Баланс коек")}</h3><div class="scroll-x" id="beds" data-keep></div></div>`}`;
@@ -252,7 +252,7 @@ async function loadHD(silent) {
 async function loadTable(d1, d2, silent) {
   const level = DRILL.length === 0 ? "region" : "rfac";             // a region opens straight into its facilities
   const pid = DRILL.length ? DRILL[DRILL.length - 1].id : "";
-  let r; try { r = await api("/api/regions-table?" + qs({ d1, d2, level, parent_id: pid })); } catch (e) { return fail(e); }
+  let r, em = null; try { [r, em] = await Promise.all([api("/api/regions-table?" + qs({ d1, d2, level, parent_id: pid })), RT_VIEW === "ems" ? api("/api/ems?" + qs({ d1, d2 })) : null]); } catch (e) { return fail(e); }
   if (!$("#rt-q")) return;   // the person has already left the dashboard
   const act = (META.indicators || []).filter(x => x.active);           // the columns follow the questionnaire: its questions in their order, with their short names
   const est = r.rows.some(x => x.values.occ_estimated) ? T(" (расч.)") : "";
@@ -262,6 +262,20 @@ async function loadTable(d1, d2, silent) {
   act.forEach(x => { cols.push([x.code, indShort(x)]); if (x.code === "beds_occupied") cols.push(occ[1], occ[2]); });
   if (hasOcc && !act.some(x => x.code === "beds_occupied")) cols.push(...occ);   // the occupied beds are no longer asked, but the days that have them are still shown
   const dn = x => level === "region" ? rname(x.name) : x.name;      // a region is shown in the language of the interface; facilities are named as they are
+  const drawEms = sl => {                                                  // the ambulance service by region (it has no districts or facilities: no drill-down)
+    const q = ($("#rt-q").value || "").toLowerCase();
+    const Q = Object.fromEntries(em.questions.map(x => [x.code, x])), qn = c => { const x = Q[c] || {}; return LANG === "uz" ? (x.short_uz || x.name_uz || x.name_ru) : (x.short_ru || x.name_ru); };
+    const dueS = (em.due_date || "").slice(8, 10) + "." + (em.due_date || "").slice(5, 7), tone = p => p == null ? "" : p >= 50 ? "critical" : p >= 30 ? "elevated" : "normal";
+    const rows = em.rows.filter(x => rname(x.name).toLowerCase().includes(q)).sort((a, b) => (b.values.ems_orvi || 0) - (a.values.ems_orvi || 0));
+    const cols = ["ems_calls", "ems_orvi", null, "ems_orvi_children", "ems_orvi_pregnant", "ems_hosp", "ems_hosp_children", "ems_hosp_pregnant"];
+    const cell = (x, c) => c === null ? `<td class="n">${x.share == null ? "—" : `<span class="pill ${tone(x.share)}">${num(x.share)}%</span>`}</td>` : `<td class="n">${x.reported_days ? num(x.values[c]) : "—"}</td>`;
+    const sum = c => rows.reduce((a, x) => a + (x.values[c] || 0), 0), calls = sum("ems_calls"), sh = calls ? Math.round(1000 * sum("ems_orvi") / calls) / 10 : null;
+    const heads = [T("Регион"), T("За {d}", { d: dueS }), ...cols.map(c => c === null ? T("Доля ОРВИ, %") : qn(c))];
+    H($("#rt"), sl).innerHTML = `<p class="muted sm" style="margin:0 0 8px">${T("Скорая помощь собирается за вчерашний день и не складывается с больничными числами.")}</p>
+      <table class="sumtab emstab"><tr>${heads.map((h, i) => `<th class="${i > 1 ? "n" : ""}">${esc(h)}</th>`).join("")}</tr>
+      ${rows.map(x => `<tr class="${x.reported_days ? "" : "off"}"><td>${esc(rname(x.name))}</td><td>${x.sent_due ? `<span class="pill normal">✅</span>` : `<span class="pill critical">—</span>`}</td>${cols.map(c => cell(x, c)).join("")}</tr>`).join("")}
+      <tr class="total"><td>${T("ИТОГО")}</td><td class="n">${rows.filter(x => x.sent_due).length}/${rows.length}</td>${cols.map(c => c === null ? `<td class="n">${sh == null ? "—" : `<span class="pill ${tone(sh)}">${num(sh)}%</span>`}</td>` : `<td class="n">${num(sum(c))}</td>`).join("")}</tr></table>`;
+  };
   const drawSum = sl => {                                                  // the reporting: facilities, sent, not sent, the share with colours
     const q = ($("#rt-q").value || "").toLowerCase();
     const pc = x => x.facilities ? Math.round(1000 * x.reported / x.facilities) / 10 : null;
@@ -289,6 +303,7 @@ async function loadTable(d1, d2, silent) {
     return `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${rep}/${fac}</td>${cols.slice(2).map(([k]) => k === "occupancy" ? `<td class="n">${p == null ? "—" : `<span class="pill ${state}">${num(p)}%</span>`}</td>` : `<td class="n">${num(sumOf(k))}</td>`).join("")}</tr>`;
   };
   const draw = sl => {
+    if (RT_VIEW === "ems") return drawEms(sl);
     if (RT_VIEW === "sum") return drawSum(sl);
     const q = ($("#rt-q").value || "").toLowerCase();
     const val = (x, k) => k === "name" ? dn(x) : k === "reported" ? x.reported : x.values[k];
