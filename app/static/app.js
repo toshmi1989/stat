@@ -157,6 +157,7 @@ async function dashboard(silent) {
         : `<div class="card vcard"><h3>${OCC_EST ? T("Загрузка коек (расч.)") : T("Загрузка коек")}</h3>${gaugeChart(t.occupancy, th)}<div class="cap">${T(OCC_EST ? "Расчётно занято <b>{a}</b> из <b>{b}</b> выделенных · свободно <b>{c}</b>" : "Занято <b>{a}</b> из <b>{b}</b> выделенных · свободно <b>{c}</b>", { a: num(t.beds_occupied), b: num(t.beds_flu), c: num(t.beds_free) })}${OCC_EST ? `<div class="muted sm">${T("Считается по числу поступивших с гриппом и ОРВИ за последние {n} дн. (средний срок лечения)", { n: th.stay_days })}</div>` : ""}<br>${T("Всего коек в учреждениях: <b>{n}</b>", { n: num(t.beds_total) })}</div></div>`}
       <div class="card vcard"><h3>${T("Поступили и выписаны")}</h3>${flowCard(t.hosp, t.disch)}</div></div></div>
     <div id="alerts" data-keep></div>
+    <div id="emscard" data-keep></div>
     ${NO_OCC ? rankCard : `<div class="grid2"><div class="card"><h2>${OCC_EST ? T("Нагрузка по регионам (расч.)") : T("Нагрузка по регионам")}</h2><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div>${rankCard}</div>`}
     <div class="card"><div class="row"><h2>${T("Регионы")}</h2><div class="seg" id="rt-v"><button data-v="data" class="${RT_VIEW === "data" ? "on" : ""}">${T("Показатели")}</button><button data-v="sum" class="${RT_VIEW === "sum" ? "on" : ""}">${T("Сводка")}</button></div><input id="rt-q" placeholder="${T("Поиск")}" class="right"></div><div class="scroll-x" id="rt" data-keep></div></div>
     <div class="grid2"><div class="card"><h3>${T("Динамика")}</h3><div class="lbl">${T("Показатель")}</div><div class="chips" id="dyn-m" data-keep></div><div class="lbl">${T("Сравнить регионы")} <span class="muted">${T("(до 5)")}</span></div><div class="chips" id="dyn-r" data-keep></div><div id="dyn" data-keep></div></div>
@@ -168,7 +169,17 @@ async function dashboard(silent) {
   api("/api/alerts").then(a => $("#alerts") && ($("#alerts").innerHTML = a.items.slice(0, 6).map(x => `<div class="alert ${x.level}">${esc(TS(x.text))}</div>`).join("") + (a.items.length > 6 ? `<p class="muted sm">${T("Ещё предупреждений: {n} (раздел «Прогноз»)", { n: a.items.length - 6 })}</p>` : ""))).catch(fail);
   const [u1, u2] = dash.fallback ? [dash.used_date, dash.used_date] : [d1, d2];   // tables follow the day the KPI cards show
   $("#rt-v").onclick = e => { const b = e.target.closest("[data-v]"); if (!b || b.dataset.v === RT_VIEW) return; RT_VIEW = b.dataset.v; document.querySelectorAll("#rt-v button").forEach(x => x.classList.toggle("on", x === b)); loadTable(u1, u2); };
-  loadTable(u1, u2, silent); loadDyn(silent); loadHD(silent); loadBeds(u1, u2, silent); loadViz(u1, u2, silent);
+  loadEms(u1, u2, silent); loadTable(u1, u2, silent); loadDyn(silent); loadHD(silent); loadBeds(u1, u2, silent); loadViz(u1, u2, silent);
+}
+// the card of the ambulance service on the dashboard: a few figures and the way to the page
+async function loadEms(d1, d2, silent) {
+  try {
+    const r = await api("/api/ems?" + qs({ d1, d2, region_id: F.region_id })); if (!$("#emscard")) return;
+    const t = r.total, g = r.growth, share = t.ems_calls ? Math.round(1000 * (t.ems_orvi || 0) / t.ems_calls) / 10 : null;
+    H($("#emscard"), silent).innerHTML = `<a class="card emsmini" href="#/ems"><div class="row"><h3 style="margin:0">🚑 ${T("Скорая помощь")}</h3><span class="muted sm right">${T("Сдали сегодня")}: <b>${r.sent_today}/${r.regions}</b></span></div>
+      <div class="emsrow"><div><b>${num(t.ems_calls)}</b><span>${T("Вызовов всего")}</span></div><div><b>${num(t.ems_orvi)}${share != null ? ` <small>(${num(share)}%)</small>` : ""}</b><span>${T("ОРВИ и температура")}</span></div>
+        <div><b>${num(t.ems_hosp)}</b><span>${T("Госпитализации скорой")}</span></div>${g.pct != null ? `<div><b class="${g.pct >= 30 ? "bad-t" : ""}">${g.pct > 0 ? "+" : ""}${g.pct}%</b><span>${T("ОРВИ: 3 дня к предыдущим")}</span></div>` : ""}</div></a>`;
+  } catch (e) { /* the card is optional */ }
 }
 async function loadViz(d1, d2, silent) {
   try {
@@ -300,6 +311,39 @@ async function loadBeds(d1, d2, silent) {
   } catch (e) { fail(e); }
 }
 
+// ---------- the ambulance service: the second source, shown beside the hospitals and never added to them
+async function emsView() {
+  const nav = NAVID;
+  const fb = await filterBar(emsView);
+  if (nav !== NAVID) return; view.innerHTML = fb.html + `<div id="ems"></div>`; fb.bind();
+  const [d1, d2] = periodOf();
+  let r; try { r = await api("/api/ems?" + qs({ d1, d2, region_id: F.region_id })); } catch (e) { return fail(e); }
+  if (nav !== NAVID || !$("#ems")) return;
+  const qn = (q, short) => LANG === "uz" ? ((short && q.short_uz) || q.name_uz || q.name_ru) : ((short && q.short_ru) || q.name_ru);
+  const Q = Object.fromEntries(r.questions.map(q => [q.code, q])), t = r.total, pct = (a, b) => b ? Math.round(1000 * a / b) / 10 : null;
+  const tone = p => p == null ? "" : p >= 50 ? "critical" : p >= 30 ? "elevated" : "normal";
+  const share = pct(t.ems_orvi || 0, t.ems_calls || 0), g = r.growth;
+  const tiles = [["🚑", t.ems_calls, qn(Q.ems_calls || {}, true), "pri"], ["🌡️", t.ems_orvi, `${qn(Q.ems_orvi || {}, true)}${share != null ? " · " + num(share) + "%" : ""}`, "warn"],
+    ["👶", `${num(t.ems_orvi_children)} / ${num(t.ems_orvi_pregnant)}`, T("ОРВИ и температура: дети / беременные"), "pur"], ["🏥", t.ems_hosp, T("Госпитализации скорой"), "bad"],
+    ["👶", `${num(t.ems_hosp_children)} / ${num(t.ems_hosp_pregnant)}`, T("Госпитализации: дети / беременные"), "pur"], ["✅", `${r.sent_today}/${r.regions}`, T("Сдали сегодня"), "ok"]];
+  const rows = r.rows.slice().sort((a, b) => (b.values.ems_orvi || 0) - (a.values.ems_orvi || 0));
+  const heads = [T("Регион"), T("Сегодня"), T("Дней с отчётом"), ...["ems_calls", "ems_orvi"].map(c => qn(Q[c] || {}, true)), T("Доля ОРВИ, %"), ...["ems_orvi_children", "ems_orvi_pregnant", "ems_hosp", "ems_hosp_children", "ems_hosp_pregnant"].map(c => qn(Q[c] || {}, true)), T("Больницы: госп. с гриппом и ОРВИ")];
+  const line = x => `<tr class="${x.reported_days ? "" : "off"}"><td>${esc(rname(x.name))}</td><td>${x.sent_today ? `<span class="pill normal">✅</span>` : `<span class="pill critical">—</span>`}</td><td class="n">${x.reported_days}</td>` +
+    ["ems_calls", "ems_orvi"].map(c => `<td class="n">${x.reported_days ? num(x.values[c]) : "—"}</td>`).join("") + `<td class="n">${x.share == null ? "—" : `<span class="pill ${tone(x.share)}">${num(x.share)}%</span>`}</td>` +
+    ["ems_orvi_children", "ems_orvi_pregnant", "ems_hosp", "ems_hosp_children", "ems_hosp_pregnant"].map(c => `<td class="n">${x.reported_days ? num(x.values[c]) : "—"}</td>`).join("") + `<td class="n muted">${x.hospital.hosp_flu == null ? "—" : num(x.hospital.hosp_flu)}</td></tr>`;
+  const sumHosp = r.rows.reduce((a, x) => a + (x.hospital.hosp_flu || 0), 0);
+  const total = `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${r.sent_today}/${r.regions}</td><td class="n">${r.reported}/${r.regions}</td>` + ["ems_calls", "ems_orvi"].map(c => `<td class="n">${num(t[c])}</td>`).join("") +
+    `<td class="n">${share == null ? "—" : `<span class="pill ${tone(share)}">${num(share)}%</span>`}</td>` + ["ems_orvi_children", "ems_orvi_pregnant", "ems_hosp", "ems_hosp_children", "ems_hosp_pregnant"].map(c => `<td class="n">${num(t[c])}</td>`).join("") + `<td class="n">${num(sumHosp)}</td></tr>`;
+  const labels = r.series.map(x => x.date.slice(5)), pts = c => r.series.map(x => x.n ? (x.values[c] || 0) : null);
+  H($("#ems"), false).innerHTML = `<div class="hero"><div><h1>${T("Скорая помощь")}</h1><div class="sub">${T("Сводку по региону отправляет один человек в боте. Эти числа не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.")}</div></div></div>
+    ${g.pct != null ? (g.pct >= 10 ? `<div class="alert ${g.pct >= 60 ? "critical" : "warning"}">` : `<p class="muted sm">`) + T("Вызовы по ОРВИ и температуре за последние 3 дня: {a} в день против {b} в предыдущие 3 дня ({p}%)", { a: num(g.last), b: num(g.previous), p: (g.pct > 0 ? "+" : "") + g.pct }) + (g.pct >= 10 ? "</div>" : "</p>") : ""}
+    <div class="kpis">${tiles.map(([ic, v, l, tn], i) => `<div class="kpi tilt" data-t="${tn}" style="--i:${i}"><div class="ic">${ic}</div><div class="v">${typeof v === "number" || v == null ? num(v) : v}</div><div class="l">${esc(l)}</div></div>`).join("")}</div>
+    <div class="grid2"><div class="card"><h3>${T("Динамика вызовов")}</h3>${lineChart(labels, [{ name: qn(Q.ems_orvi || {}, true), points: pts("ems_orvi") }, { name: qn(Q.ems_hosp || {}, true), points: pts("ems_hosp"), dashed: true }])}</div>
+      <div class="card"><h3>${T("Отчётность скорой помощи")}</h3><p class="muted sm">${T("Сдали сегодня: {a} из {b} регионов. За период хотя бы один отчёт: {c}.", { a: r.sent_today, b: r.regions, c: r.reported })}</p>
+        <div class="cbar" style="margin:10px 0"><i class="${r.sent_today === r.regions ? "normal" : r.sent_today >= r.regions / 2 ? "elevated" : "critical"}" style="width:${pct(r.sent_today, r.regions) || 0}%"></i></div>
+        <p class="muted sm">${T("Не сдали сегодня: {n}", { n: r.rows.filter(x => !x.sent_today).map(x => rname(x.name)).join(", ") || "—" })}</p></div></div>
+    <div class="card"><h2>${T("По регионам")}</h2><div class="scroll-x"><table class="sumtab emstab"><tr>${heads.map((h, i) => `<th class="${i > 1 ? "n" : ""}">${esc(h)}</th>`).join("")}</tr>${rows.map(line).join("")}${total}</table></div></div>`;
+}
 // ---------- forecast
 async function forecastView() {
   const nav = NAVID;                                         // this page's number: a late answer after the person moved on must not draw over the new page
@@ -538,7 +582,7 @@ async function territories() {
   };
   // the region opened: its districts and all its facilities in one table, every cell is edited in place and saved when the person leaves it
   const regionView = async rid => {
-    const [d, f, rcs] = await Promise.all([api("/api/districts?region_id=" + rid), api("/api/facilities?" + qs({ region_id: rid, district_id: TERR.did, q: TERR.q, size: 200 })), api("/api/region-contacts")]);
+    const [d, f, rcs, ecs] = await Promise.all([api("/api/districts?region_id=" + rid), api("/api/facilities?" + qs({ region_id: rid, district_id: TERR.did, q: TERR.q, size: 200 })), api("/api/region-contacts"), api("/api/ems-contacts")]);
     if (!$("#tsub") || cur !== rid) return;
     const reg = META.regions.find(r => r.id === rid) || {};
     const row = (x, i) => { const m = mainOf(x);
@@ -557,6 +601,7 @@ async function territories() {
     $("#tsub").innerHTML = `<div class="row"><h2 style="margin:0">${esc(rname(reg.name_ru || ""))}</h2>${SUP ? `<button class="btn sm" id="r-ed">${T("Изменить")}</button><button class="btn sm bad" id="r-del">${T("Удалить регион")}</button>` : ""}
         <button class="btn pri right" id="f-add">${T("+ Учреждение")}</button></div>
       <div class="rhead"><span class="muted">${T("Руководитель отдела здравоохранения")}:</span> ${head ? person(head) : `<span class="muted">${T("не указан")}</span>`}${rsv ? ` <span class="muted">· ${T("резерв")}:</span> ${person(rsv)}` : ""} <button class="btn sm" id="rc-ed">${T("Изменить")}</button></div>
+      <div class="rhead"><span class="muted">${T("Скорая помощь (сводка по региону)")}:</span> ${ecs.items[rid] && (ecs.items[rid].fio || ecs.items[rid].phone) ? person(ecs.items[rid]) : `<span class="muted">${T("не указан")}</span>`} <button class="btn sm" id="ec-ed">${T("Изменить")}</button></div>
       <div id="tprop" class="props"></div>
       <div class="row mt"><select id="f-d"><option value="">${T("Все районы")}</option>${d.items.map(x => `<option value="${x.id}" ${String(x.id) === String(TERR.did) ? "selected" : ""}>${esc(nm(x))}</option>`).join("")}</select><input id="f-q" type="search" placeholder="${T("Поиск")}" value="${esc(TERR.q)}">
         <span class="muted sm">${T("Учреждений: {n} · с ответственным: {k} · с телефоном: {p}", { n: f.total, k: withC, p: withP })}</span></div>
@@ -570,6 +615,7 @@ async function territories() {
         <button class="btn sm mt" id="d-add">${T("+ Район")}</button></details>`;
     const again = () => { sideRefresh(); return regionView(rid); };
     $("#rc-ed").onclick = () => regionContactDlg(rid, rc, again);
+    $("#ec-ed").onclick = () => emsContactDlg(rid, ecs.items[rid] || { fio: "", phone: "" }, again);
     loadProps(rid);
     $("#d-add").onclick = () => nameDlg("districts", { region_id: rid }, again, true);
     document.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => nameDlg("districts", d.items.find(x => x.id === +b.dataset.ed), again));
@@ -663,6 +709,17 @@ function regionContactDlg(rid, rc, done) {
   $("#rc-ok").onclick = async () => {
     try { await api(`/api/regions/${rid}/contacts`, { method: "PUT", body: { contacts: [{ kind: "main", fio: $("#rc-f1").value, phone: $("#rc-p1").value }, { kind: "reserve", fio: $("#rc-f2").value, phone: $("#rc-p2").value }] } }); closeModal(); toast(T("Сохранено")); done(); }
     catch (e) { $("#rc-err").textContent = e.message; }
+  };
+}
+// the sender of the ambulance service of a region: the person with this phone, writing to the bot, sends the seven numbers of the ambulance for the region
+function emsContactDlg(rid, e, done) {
+  modal(`<h2>${T("Скорая помощь: кто отправляет сводку по региону")}</h2>
+    <div class="row"><label>${T("Ф.И.Ш.")}<input id="ec-f" value="${esc(e.fio)}"></label><label>${T("Телефон")}<input id="ec-p" value="${esc(showPhones(e.phone))}" inputmode="tel" placeholder="+998 __ ___ __ __"></label></div>
+    <p class="muted sm">${T("Один человек на регион. Когда он отправит боту свой номер телефона кнопкой, бот узнает в нём скорую помощь региона и будет принимать от него сводку. К учреждениям региона доступа он не получает. Пустые поля убирают отправителя.")}</p>
+    <div id="ec-err" class="err"></div><div class="row mt"><button class="btn pri" id="ec-ok">${T("Сохранить")}</button><button class="btn right" data-close>${T("Отмена")}</button></div>`);
+  $("#ec-ok").onclick = async () => {
+    try { await api(`/api/regions/${rid}/ems-contact`, { method: "PUT", body: { fio: $("#ec-f").value, phone: $("#ec-p").value } }); closeModal(); toast(T("Сохранено")); done(); }
+    catch (e) { $("#ec-err").textContent = e.message; }
   };
 }
 // the whole facility in one dialog: names, district, beds, the responsible person and a reserve one (full name and phone), who is connected in the bot
@@ -1133,7 +1190,7 @@ function badgeMessages() { const a = document.querySelector('#tabs a[data-t="mes
 
 // ---------- shell
 // [name, label, page, right, group]: the pages of a group share one tab of the menu and a row of sub-tabs under it (SUBTABS lists them in the order of the row)
-const TABS = [["dashboard", T("Панель"), dashboard, null], ["messages", T("Сообщения"), messagesView, "s"], ["forecast", T("Прогноз"), forecastView, null], ["reports", T("Отчёты"), reportsView, "w"], ["people", T("Доступы"), people, "u"],
+const TABS = [["dashboard", T("Панель"), dashboard, null], ["messages", T("Сообщения"), messagesView, "s"], ["forecast", T("Прогноз"), forecastView, null], ["ems", T("Скорая помощь"), emsView, null], ["reports", T("Отчёты"), reportsView, "w"], ["people", T("Доступы"), people, "u"],
   ["export", T("Выгрузка"), exportView, null], ["territories", T("Территории"), territories, "t", "territories"], ["editor", T("Редактор"), editorView, "t", "territories"], ["broadcast", T("Рассылка"), broadcastView, "u"],
   ["settings", T("Настройки"), settings, "s", "settings"], ["control", T("Контроль"), control, "w", "settings"], ["indicators", T("Вопросник"), indicators, "s", "settings"], ["audit", T("Журнал"), audit, "s"]];
 const SUBTABS = { territories: [["territories", T("Учреждения")], ["editor", T("Редактор")]], settings: [["settings", T("Общие")], ["control", T("Контроль")], ["indicators", T("Вопросник")]] };
@@ -1164,7 +1221,7 @@ $("#pwbtn").onclick = () => { modal(`<h2>${T("Смена пароля")}</h2><la
   livePulse();
 })();
 // the data refreshes itself: when a report arrives (from the bot or another person) the open page reloads in place
-const LIVE = ["dashboard", "control", "forecast", "reports", "messages"];
+const LIVE = ["dashboard", "control", "forecast", "reports", "messages", "ems"];
 function livePulse() {
   let last = null, busy = false;
   const idle = () => {   // do not disturb the person: an open dialog, typing, a selection in the list

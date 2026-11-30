@@ -42,6 +42,15 @@ def unsent_by_person(c, d: str, st: dict) -> dict:
     return out
 
 
+def ems_unsent(c, d: str) -> dict:
+    """{tg_id: [region rows]} of the senders of the ambulance service whose region has no report for the date."""
+    out: dict = {}
+    for r in c.execute("""SELECT a.tg_id, r.id AS rid, r.name_ru, r.name_uz, u.lang FROM ems_access a JOIN tg_users u ON u.tg_id=a.tg_id JOIN regions r ON r.id=a.region_id
+                          LEFT JOIN ems_reports e ON e.region_id=r.id AND e.report_date=? WHERE a.active=1 AND u.active=1 AND r.active=1 AND e.id IS NULL ORDER BY r.sort""", (d,)):
+        out.setdefault(r["tg_id"], []).append(r)
+    return out
+
+
 def run_due(at=None, force: bool = False, dry: bool = False) -> list[dict]:
     """Sends what is due now. force: ignore time and the once-a-day guard (manual run). dry: only report who would get what."""
     at = at or now_dt()
@@ -79,6 +88,26 @@ def run_due(at=None, force: bool = False, dry: bool = False) -> list[dict]:
                     rec["status"] = "sent" if ok else "error"
                     rec["detail"] = err
                     _log(c, kind, tid, d, slot, ok, err)
+                    res.append(rec)
+            for n, slot in enumerate(slots):                      # the ambulance service: the same times, a message of its own
+                if not (force or dry or _slot_due(slot, at)):
+                    continue
+                for tid, regs in ems_unsent(c, d).items():
+                    rec = {"kind": "ems_remind", "slot": slot, "tg_id": tid, "regions": [x["name_ru"] for x in regs], "status": ""}
+                    if _logged(c, "ems_remind", tid, d, slot) and not force:
+                        rec["status"] = "already"
+                        res.append(rec)
+                        continue
+                    lang = regs[0]["lang"]
+                    text = bot.t(lang, "ems_remind", date=d, items="\n".join(f"🚑 {bot.esc(bot.nm(x, lang))}" for x in regs))
+                    if dry:
+                        rec["status"] = "would_send"
+                        res.append(rec)
+                        continue
+                    ok, err = tg.send(tid, text, bot.ik([[bot.btn(bot.t(lang, "go"), "sub")]]))
+                    rec["status"] = "sent" if ok else "error"
+                    rec["detail"] = err
+                    _log(c, "ems_remind", tid, d, slot, ok, err)
                     res.append(rec)
         for slot_key, kind in (("admin_summary_time", "admin_summary"), ("admin_overdue_time", "admin_overdue")):
             slot = st[slot_key]

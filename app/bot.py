@@ -7,7 +7,7 @@ import re
 from datetime import date, timedelta
 
 from .translit import lat
-from . import people, reports, rules, tg
+from . import ems, people, reports, rules, tg
 from .db import all_settings, connect, now, now_dt, today, tx
 
 T = {
@@ -113,6 +113,10 @@ T["uz"].update({
 })
 
 T["ru"].update({
+    "ems_role": "Скорая помощь: сводка по региону", "ems_remind": "🚑 <b>Сводка скорой помощи за {date} ещё не отправлена</b>\n\n{items}", "ems_pick": "🚑 <b>Скорая помощь · {region}</b>\n\nЗа какой день отправить сводку?", "ems_today": "Сегодня ({d})", "ems_yday": "Вчера ({d})",
+    "ems_preview": "🚑 <b>{region}</b> · {date}\n\n{lines}\n\nПроверьте цифры и отправьте.", "ems_send": "✅ Отправить", "ems_fix": "✏️ Изменить",
+    "ems_saved": "✅ Сводка скорой помощи за {date} принята ({region}). Спасибо!", "ems_replaced": "✅ Сводка скорой помощи за {date} обновлена ({region}). Спасибо!",
+    "ems_st_sent": "🚑 <b>{region}</b>: сводка за {date} ✅ отправлена", "ems_st_none": "🚑 <b>{region}</b>: сводка за {date} ❌ ещё не отправлена",
     "q_parent": "↳ <i>Уточнение к вопросу {n}:</i> {name}: <b>{v}</b>",
     "skip_q": "⏭ Пропустить вопрос", "preview_fac": "Название учреждения",
     "m_later": "⏭ Позже", "ask_phone": "📱 <b>Отправьте свой номер телефона</b> кнопкой ниже: бот сверит его со списком ответственных и, если вы там есть, сразу откроет доступ к вашему учреждению или региону.\nНомер увидит только система.",
@@ -123,6 +127,10 @@ T["ru"].update({
     "bad_contact": "⚠️ Нужен ваш собственный номер: нажмите кнопку «📱 Отправить мой номер телефона» (контакт другого человека не подходит).",
 })
 T["uz"].update({
+    "ems_role": "Tez yordam: viloyat bo‘yicha hisobot", "ems_remind": "🚑 <b>{date} uchun tez yordam hisoboti hali yuborilmagan</b>\n\n{items}", "ems_pick": "🚑 <b>Tez yordam · {region}</b>\n\nQaysi kun uchun hisobot yuborasiz?", "ems_today": "Bugun ({d})", "ems_yday": "Kecha ({d})",
+    "ems_preview": "🚑 <b>{region}</b> · {date}\n\n{lines}\n\nRaqamlarni tekshiring va yuboring.", "ems_send": "✅ Yuborish", "ems_fix": "✏️ O‘zgartirish",
+    "ems_saved": "✅ Tez yordam hisoboti {date} uchun qabul qilindi ({region}). Rahmat!", "ems_replaced": "✅ Tez yordam hisoboti {date} uchun yangilandi ({region}). Rahmat!",
+    "ems_st_sent": "🚑 <b>{region}</b>: {date} uchun hisobot ✅ yuborilgan", "ems_st_none": "🚑 <b>{region}</b>: {date} uchun hisobot ❌ hali yuborilmagan",
     "q_parent": "↳ <i>{n}-savolga qo‘shimcha:</i> {name}: <b>{v}</b>",
     "skip_q": "⏭ Саволни ўтказиб юбориш", "preview_fac": "Муассаса номи",
     "m_later": "⏭ Кейинроқ", "ask_phone": "📱 <b>Телефон рақамингизни юборинг</b> — пастдаги тугма орқали: бот уни масъул шахслар рўйхати билан солиштиради ва агар сиз рўйхатда бўлсангиз, муассасангиз ёки вилоятингизга дарҳол рухсат очади.\nРақамни фақат тизим кўради.",
@@ -332,6 +340,8 @@ def handle_update(u: dict) -> None:
             return do_action(c, user, chat["id"], action, has)
         if st["state"] == "mreply":
             return mreply_input(c, user, chat["id"], st, text, has)
+        if st["state"] == "ems":
+            return ems_input(c, user, chat["id"], st, text, has)
         if st["state"] in ("form", "edit_field", "note"):
             return form_input(c, user, chat["id"], st, text, has)
         if st["state"] in ("pick_district", "pick_facility", "pick_date_text", "pick_region_fac", "suggest_add", "suggest_reason", "dl_date"):
@@ -375,7 +385,7 @@ def show_rights(c, user, chat, has) -> None:
     lang = user["lang"]
     facs = reports.user_facilities(c, user["tg_id"])
     lines = [f"• <b>{esc(nm(f, lang))}</b>\n   {esc(nm(f, lang, 'region'))} / {esc(nm(f, lang, 'district'))} ({t(lang, f['kind'])})" for f in facs]
-    lines = [f"• <b>{esc(nm(r, lang))}</b>\n   {t(lang, 'rights_region')} ({t(lang, r['kind'])})" for r in reports.user_regions(c, user["tg_id"])] + lines
+    lines = [f"• 🚑 <b>{esc(nm(r, lang))}</b>\n   {t(lang, 'ems_role')}" for r in ems.user_regions(c, user["tg_id"])] + [f"• <b>{esc(nm(r, lang))}</b>\n   {t(lang, 'rights_region')} ({t(lang, r['kind'])})" for r in reports.user_regions(c, user["tg_id"])] + lines
     pend = c.execute("""SELECT COALESCE(f.name_ru, r.name_ru) AS name_ru, COALESCE(f.name_uz, r.name_uz) AS name_uz FROM access_requests q LEFT JOIN facilities f ON f.id=q.facility_id
                         LEFT JOIN regions r ON r.id=q.region_id WHERE q.tg_id=? AND q.status='pending'""", (user["tg_id"],)).fetchall()
     text = t(lang, "rights") + "\n\n" + ("\n".join(lines) if lines else t(lang, "rights_none"))
@@ -481,8 +491,12 @@ def status_blocks(c, user, lang: str) -> list[str]:
 
 def show_status(c, user, chat, has) -> None:
     lang = user["lang"]
+    ems_regs = ems.user_regions(c, user["tg_id"])
     if not reports.user_facilities(c, user["tg_id"]) and not reports.user_regions(c, user["tg_id"]):
-        return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
+        if not ems_regs:
+            return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
+        d = today().isoformat()
+        return tg.send(chat, "\n".join(t(lang, "ems_st_sent" if ems.sent_today(c, r["id"], d) else "ems_st_none", region=esc(nm(r, lang)), date=f"{d[8:10]}.{d[5:7]}.{d[:4]}") for r in ems_regs), main_kb(lang, has))
     msgs = _chunks(status_blocks(c, user, lang))
     for i, m in enumerate(msgs):
         tg.send(chat, m, main_kb(lang, has) if i == len(msgs) - 1 else None)
@@ -510,8 +524,14 @@ def begin_submit(c, user, chat, has) -> None:
     lang = user["lang"]
     facs = reports.user_facilities(c, user["tg_id"])
     regs = reports.user_regions(c, user["tg_id"])
+    ems_regs = ems.user_regions(c, user["tg_id"])
     if not facs and not regs:
+        if ems_regs:
+            return ems_begin(c, user, chat, has)
         return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
+    if ems_regs:                                                                  # a person who sends both: the choice
+        rows = [[btn("🚑 " + nm(r, lang)[:55], f"em:r:{r['id']}")] for r in ems_regs] + [[btn(t(lang, "my_region", name=nm(r, lang))[:60], f"sr:{r['id']}")] for r in regs] + [[btn(nm(f, lang)[:60], f"sf:{f['id']}")] for f in facs]
+        return tg.send(chat, t(lang, "pick_fac_submit"), ik(rows))
     if len(facs) == 1 and not regs:
         return pick_facility(c, user, chat, facs[0]["id"])
     if not facs and len(regs) == 1:
@@ -935,6 +955,127 @@ def form_input(c, user, chat, st: dict, text: str, has: bool) -> None:
     preview(c, user, chat, data)
 
 
+# ---------------------------------------------------------------- the ambulance service: seven numbers for a region
+def ems_begin(c, user, chat, has) -> None:
+    lang = user["lang"]
+    regs = ems.user_regions(c, user["tg_id"])
+    if not regs:
+        return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
+    if len(regs) == 1:
+        return ems_pick_date(c, user, chat, regs[0]["id"])
+    tg.send(chat, t(lang, "pick_region"), ik([[btn(nm(r, lang), f"em:r:{r['id']}")] for r in regs]))
+
+
+def ems_pick_date(c, user, chat, rid: int) -> None:
+    lang = user["lang"]
+    r = next((x for x in ems.user_regions(c, user["tg_id"]) if x["id"] == rid), None)
+    if not r:
+        return tg.send(chat, t(lang, "no_access"))
+    d0, d1 = today(), today() - timedelta(days=1)
+    f = lambda d: f"{d.day:02d}.{d.month:02d}"
+    tg.send(chat, t(lang, "ems_pick", region=esc(nm(r, lang))), ik([[btn(t(lang, "ems_today", d=f(d0)), f"em:d:{rid}:{d0.isoformat()}")], [btn(t(lang, "ems_yday", d=f(d1)), f"em:d:{rid}:{d1.isoformat()}")]]))
+
+
+def ems_start(c, user, chat, rid: int, d: str) -> None:
+    lang = user["lang"]
+    if not any(x["id"] == rid for x in ems.user_regions(c, user["tg_id"])) or d > today().isoformat():
+        return tg.send(chat, t(lang, "no_access"))
+    have = ems.get_report(c, rid, d)
+    data = {"rid": rid, "date": d, "idx": 0, "codes": [q["code"] for q in ems.questions(c)], "values": dict(have["values"]) if have else {}}
+    set_state(c, user["tg_id"], "ems", data)
+    ems_ask(c, user, chat, data)
+
+
+def ems_ask(c, user, chat, data: dict) -> None:
+    lang = user["lang"]
+    qs = {q["code"]: q for q in ems.questions(c)}
+    i, codes = data["idx"], data["codes"]
+    q = qs[codes[i]]
+    r = c.execute("SELECT name_ru, name_uz FROM regions WHERE id=?", (data["rid"],)).fetchone()
+    text = t(lang, "form_head", fac="🚑 " + esc(nm(r, lang)), date=data["date"], i=i + 1, n=len(codes), bar="▰" * (i + 1) + "▱" * (len(codes) - i - 1), name=esc(ems.name(q, lang)))
+    p = q["parent_code"]
+    if p and p in codes:
+        v = data["values"].get(p)
+        text += "\n\n" + t(lang, "q_parent", n=codes.index(p) + 1, name=esc(ems.name(qs[p], lang)), v="—" if v is None else v)
+    bd = ems.bound_of(data["values"], codes, q["code"])
+    if bd and not (p and bd[1] == codes.index(p) + 1):
+        text += "\n\n" + t(lang, "q_limit", n=bd[1], v=bd[0])
+    old = data["values"].get(q["code"])
+    if old is not None:
+        text += "\n\n" + t(lang, "q_old", old=old)
+    rows = ([[{"text": f"{t(lang, 'keep')}: {old}"}]] if old is not None else []) + [[{"text": t(lang, "back")}, {"text": t(lang, "cancel")}]]
+    tg.send(chat, text, {"keyboard": rows, "resize_keyboard": True, "input_field_placeholder": t(lang, "q_placeholder")})
+
+
+def ems_input(c, user, chat, st: dict, text: str, has: bool) -> None:
+    lang, tid, data = user["lang"], user["tg_id"], st["data"]
+    if text == t(lang, "back"):
+        if data["idx"] > 0:
+            data["idx"] -= 1
+            set_state(c, tid, "ems", data)
+            return ems_ask(c, user, chat, data)
+        return
+    code = data["codes"][data["idx"]]
+    s = text.replace(" ", "")
+    if text.startswith(t(lang, "keep")) and data["values"].get(code) is not None:
+        s = str(data["values"][code])
+    if not s.isdigit():
+        return tg.send(chat, t(lang, "bad_number"))
+    bd = ems.bound_of(data["values"], data["codes"], code)
+    if bd and int(s) > bd[0]:
+        tg.send(chat, t(lang, "q_over", v=bd[0], n=bd[1]))
+        return ems_ask(c, user, chat, data)
+    data["values"][code] = int(s)
+    data["idx"] += 1
+    if data["idx"] < len(data["codes"]):
+        set_state(c, tid, "ems", data)
+        return ems_ask(c, user, chat, data)
+    set_state(c, tid, "ems_preview", data)
+    ems_preview(c, user, chat, data)
+
+
+def ems_preview(c, user, chat, data: dict) -> None:
+    lang = user["lang"]
+    qs = ems.questions(c)
+    r = c.execute("SELECT name_ru, name_uz FROM regions WHERE id=?", (data["rid"],)).fetchone()
+    lines = "\n".join(f"{k}. {esc(ems.name(q, lang))}: <b>{data['values'].get(q['code'], '—')}</b>" for k, q in enumerate(qs, 1))
+    text = t(lang, "ems_preview", region=esc(nm(r, lang)), date=data["date"], lines=lines)
+    errs = ems.check(c, data["values"], lang)
+    if errs:
+        text += t(lang, "errors", items="\n".join("• " + esc(e) for e in errs))
+    rows = ([] if errs else [[btn(t(lang, "ems_send"), "em:ok")]]) + [[btn(t(lang, "ems_fix"), "em:ch")], [btn(t(lang, "cancel"), "em:no")]]
+    tg.send(chat, text, ik(rows))
+
+
+def ems_callback(c, user, chat, p: list, has: bool) -> None:
+    lang, tid = user["lang"], user["tg_id"]
+    if p[1] == "r" and len(p) > 2 and p[2].isdigit():
+        return ems_pick_date(c, user, chat, int(p[2]))
+    if p[1] == "d" and len(p) > 3 and p[2].isdigit():
+        return ems_start(c, user, chat, int(p[2]), p[3])
+    st = get_state(c, tid)
+    data = st["data"]
+    if st["state"] not in ("ems", "ems_preview") or "rid" not in data:
+        return
+    if p[1] == "no":
+        set_state(c, tid)
+        return tg.send(chat, t(lang, "cancelled"), main_kb(lang, has))
+    if p[1] == "ch":
+        data["idx"] = 0
+        set_state(c, tid, "ems", data)
+        return ems_ask(c, user, chat, data)
+    if p[1] == "ok" and st["state"] == "ems_preview":
+        if not any(x["id"] == data["rid"] for x in ems.user_regions(c, tid)):
+            return tg.send(chat, t(lang, "no_access"))
+        try:
+            res = ems.save_report(c, data["rid"], data["date"], data["values"], tid)
+        except ems.EmsError as e:
+            return tg.send(chat, t(lang, "fail", msg=esc(e.message)))
+        set_state(c, tid)
+        r = c.execute("SELECT name_ru, name_uz FROM regions WHERE id=?", (data["rid"],)).fetchone()
+        tg.send(chat, t(lang, "ems_replaced" if res["replaced"] else "ems_saved", date=data["date"], region=esc(nm(r, lang))), main_kb(lang, has))
+
+
 NOTE_MAX = 1000
 
 
@@ -1062,6 +1203,8 @@ def _callback_body(c, user, lang, has, chat, msg, data) -> None:
             return
         set_state(c, user["tg_id"], "mreply", {"thread": root["id"]})
         return tg.send(chat, t(lang, "mr_ask"), {"keyboard": [[{"text": t(lang, "cancel")}]], "resize_keyboard": True, "input_field_placeholder": t(lang, "note_ph")})
+    if k == "em":
+        return ems_callback(c, user, chat, p, has)
     if k == "sf":
         return pick_facility(c, user, chat, int(p[1]))
     if k == "sx":

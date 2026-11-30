@@ -109,6 +109,27 @@ CREATE TABLE IF NOT EXISTS region_access (
     created_by INTEGER, created_at TEXT NOT NULL DEFAULT '',
     UNIQUE (tg_id, region_id)
 );
+-- the ambulance service (the second source): one sender per region, the questions of its own, one report per region and day; nothing of it is mixed into the hospital tables
+CREATE TABLE IF NOT EXISTS ems_indicators (
+    code TEXT PRIMARY KEY, name_ru TEXT NOT NULL, name_uz TEXT NOT NULL DEFAULT '', hint_ru TEXT NOT NULL DEFAULT '', hint_uz TEXT NOT NULL DEFAULT '',
+    short_ru TEXT NOT NULL DEFAULT '', short_uz TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+    required INTEGER NOT NULL DEFAULT 1, parent_code TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS ems_contacts (
+    id INTEGER PRIMARY KEY, region_id INTEGER NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+    fio TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS ems_access (
+    id INTEGER PRIMARY KEY, tg_id TEXT NOT NULL REFERENCES tg_users(tg_id), region_id INTEGER NOT NULL REFERENCES regions(id),
+    fio TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT '', UNIQUE (tg_id, region_id)
+);
+CREATE TABLE IF NOT EXISTS ems_reports (
+    id INTEGER PRIMARY KEY, region_id INTEGER NOT NULL REFERENCES regions(id), report_date TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+    submitted_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', UNIQUE (region_id, report_date)
+);
+CREATE TABLE IF NOT EXISTS ems_values (
+    report_id INTEGER NOT NULL REFERENCES ems_reports(id) ON DELETE CASCADE, code TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (report_id, code)
+);
 -- people the administrator registered by @username before they ever wrote to the bot: the access is given when they do
 CREATE TABLE IF NOT EXISTS preapproved (
     id INTEGER PRIMARY KEY,
@@ -249,6 +270,8 @@ CREATE INDEX IF NOT EXISTS idx_regacc_tg ON region_access(tg_id);
 CREATE INDEX IF NOT EXISTS idx_versions_report ON report_versions(report_id, id);
 CREATE INDEX IF NOT EXISTS idx_rcontacts ON region_contacts(region_id);
 CREATE INDEX IF NOT EXISTS idx_fcontacts ON facility_contacts(facility_id);
+CREATE INDEX IF NOT EXISTS idx_ems_rep ON ems_reports(report_date, region_id);
+CREATE INDEX IF NOT EXISTS idx_ems_acc ON ems_access(tg_id);
 CREATE INDEX IF NOT EXISTS idx_notify ON notify_log(kind, day, tg_id, slot);
 """
 TRIGGERS = """
@@ -386,6 +409,7 @@ def init_db() -> None:
         questionnaire_v4(c)
         questionnaire_short_v1(c)
         questionnaire_v5(c)
+        ems_v1(c)
         occupied_unbounded_v4(c)
         if not c.execute("SELECT 1 FROM settings WHERE key='default_lang_uz_v1'").fetchone():     # one time: a database made earlier still has the old default
             c.execute("UPDATE settings SET value='uz' WHERE key='default_lang'")
@@ -497,6 +521,28 @@ def questionnaire_short_v1(c) -> None:
     for code, (ru, uz) in SHORT.items():
         c.execute("UPDATE indicators SET short_ru=?, short_uz=? WHERE code=? AND short_ru='' AND short_uz=''", (ru, uz, code))
     c.execute("INSERT INTO settings(key, value) VALUES ('questionnaire_short_v1', ?)", (now(),))
+
+
+EMS_QUESTIONS = [          # code, Russian, Uzbek (Latin), short Russian, short Uzbek, the question it adds to
+    ("ems_calls", "Общее число вызовов", "Jami chaqiruvlar soni", "Вызовов всего", "Jami chaqiruvlar", ""),
+    ("ems_orvi", "Из них вызовов по ОРВИ и температуре", "Shundan ORVI va harorat bo‘yicha chaqiruvlar soni", "ОРВИ и температура", "ORVI va harorat", "ems_calls"),
+    ("ems_orvi_children", "Из них дети", "Shundan bolalar", "Дети", "Bolalar", "ems_orvi"),
+    ("ems_orvi_pregnant", "Из них беременные", "Shundan homilador ayollar", "Беременные", "Homiladorlar", "ems_orvi"),
+    ("ems_hosp", "Число госпитализаций по ОРВИ и температуре", "ORVI va harorat bo‘yicha shifoxonaga yotqizilganlar soni", "Госпитализации", "Yotqizilganlar", ""),
+    ("ems_hosp_children", "Из них дети", "Shundan bolalar", "Госп.: дети", "Yotq.: bolalar", "ems_hosp"),
+    ("ems_hosp_pregnant", "Из них беременные", "Shundan homilador ayollar", "Госп.: беременные", "Yotq.: homiladorlar", "ems_hosp"),
+]
+EMS_RULES = [("ems_orvi", "ems_calls"), ("ems_orvi_children", "ems_orvi"), ("ems_orvi_pregnant", "ems_orvi"), ("ems_hosp", "ems_orvi"), ("ems_hosp_children", "ems_hosp"), ("ems_hosp_pregnant", "ems_hosp")]
+
+
+def ems_v1(c) -> None:
+    """One time: the questions of the ambulance service (a person sends them for a region, in the bot)."""
+    if c.execute("SELECT 1 FROM settings WHERE key='ems_v1'").fetchone():
+        return
+    for i, (code, ru, uz, sru, suz, parent) in enumerate(EMS_QUESTIONS, 1):
+        if not c.execute("SELECT 1 FROM ems_indicators WHERE code=?", (code,)).fetchone():
+            c.execute("INSERT INTO ems_indicators(code, name_ru, name_uz, short_ru, short_uz, sort, parent_code) VALUES (?,?,?,?,?,?,?)", (code, ru, uz, sru, suz, i, parent))
+    c.execute("INSERT INTO settings(key, value) VALUES ('ems_v1', ?)", (now(),))
 
 
 def questionnaire_v5(c) -> None:

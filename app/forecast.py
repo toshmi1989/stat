@@ -156,6 +156,8 @@ def alerts(c, user, ref: str | None = None, lang: str = "ru") -> list[dict]:
                 f = c.execute("SELECT f.name_ru, f.name_uz, r.name_ru AS region, r.name_uz AS region_uz FROM facilities f JOIN districts d ON d.id=f.district_id JOIN regions r ON r.id=d.region_id WHERE f.id=?", (fid,)).fetchone()
                 add("warning", "facility_occupancy", f["region"], f"Ogohlantirish! «{_uz_name(f['name_ru'], f['name_uz'])}» muassasasida ({_uz_name(f['region'], f['region_uz'])}) gripp va ORVI bilan kasallangan bemorlarni yotqizish uchun ajratilgan o‘rinlarning {t['occupancy']:g}% band." if uz
                     else f"Предупреждение! В учреждении «{f['name_ru']}» ({f['region']}) занято {t['occupancy']:g}% коек, выделенных для госпитализации больных гриппом.", facility_id=fid, value=t["occupancy"])
+    from . import ems
+    out += ems.alerts(c, user, ref_d, lang)                          # the ambulance calls grow: comes before the admissions
     out.sort(key=lambda a: (0 if a["level"] == "critical" else 1, a["scope"]))
     return out
 
