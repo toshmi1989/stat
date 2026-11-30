@@ -183,8 +183,9 @@ async function loadEms(d1, d2, silent) {
 }
 async function loadViz(d1, d2, silent) {
   try {
-    const r = await api("/api/regions-table?" + qs({ d1, d2, level: "region" })); const th = ME.thresholds;
+    const [r, em] = await Promise.all([api("/api/regions-table?" + qs({ d1, d2, level: "region" })), api("/api/ems?" + qs({ d1, d2 })).catch(() => null)]); const th = ME.thresholds;
     if (!$("#rank")) return;
+    if (em) { const by = Object.fromEntries(em.rows.map(x => [x.id, x])); r.rows.forEach(x => { const e = by[x.id]; x.ems_days = e ? e.reported_days : 0; x.ems_sent = !!(e && e.sent_today); if (e && e.reported_days) { x.values.ems_orvi = e.values.ems_orvi; x.values.ems_hosp = e.values.ems_hosp; } }); }
     if ($("#tiles")) H($("#tiles"), silent).innerHTML = heatTiles(r.rows.slice().sort((a, b) => (b.values.occupancy ?? -1) - (a.values.occupancy ?? -1)), th);
     H($("#rank"), silent).innerHTML = rankBars(r.rows, "visits");
     const pick = rid => { F.region_id = rid; F.district_id = F.facility_id = ""; dashboard(); };
@@ -465,7 +466,7 @@ const PROP = { all: false, per: {} };      // the proposals of the bot on the pa
 const OPENRG = new Set();           // regions whose group of people is open (kept while the page is reloaded after an action)
 async function people() {
   const nav = NAVID;                                         // this page's number: a late answer after the person moved on must not draw over the new page
-  if (nav !== NAVID) return; view.innerHTML = `<div class="card"><div class="row"><h2>${T("Заявки на доступ")}</h2></div><div id="rq" class="scroll-x"></div></div><div class="card"><div class="row"><h2>${T("Записаны заранее")}</h2><span class="muted sm">${T("доступ откроется сам, когда человек впервые напишет боту")}</span></div><div id="pre" class="scroll-x"></div></div><div class="card"><div class="row"><h2>${T("Ответственные (Telegram)")}</h2><button class="btn pri right" id="tg-add">${T("+ Добавить")}</button></div><div id="tgl" class="scroll-x"></div></div><div id="staffbox"></div>`;
+  if (nav !== NAVID) return; view.innerHTML = `<div class="card"><div class="row"><h2>${T("Заявки на доступ")}</h2></div><div id="rq" class="scroll-x"></div></div><div class="card"><div class="row"><h2>${T("Записаны заранее")}</h2><span class="muted sm">${T("доступ откроется сам, когда человек впервые напишет боту")}</span></div><div id="pre" class="scroll-x"></div></div><div class="card"><div class="row"><h2>${T("Ответственные (Telegram)")}</h2><button class="btn pri right" id="tg-add">${T("+ Добавить")}</button></div><div id="tgl" class="scroll-x"></div></div><div id="emsbox"></div><div id="staffbox"></div>`;
   const loadReq = async () => { try { const r = await api("/api/requests?status=pending");
     $("#rq").innerHTML = r.items.length ? `<table><tr><th>${T("Дата")}</th><th>${T("Кто просит")}</th><th>${T("Куда")}</th><th></th></tr>${r.items.map(x => `<tr><td>${esc(x.created_at)}</td><td>${tgWho(x)}<div class="mt">${tgLink(x)}</div></td><td><b>${esc(rname(x.region))}</b>${x.district ? " — " + esc(x.district) : ""}${x.facility ? " — " + esc(x.facility) : ` <span class="pill">${T("весь регион")}</span>`}</td><td class="row"><button class="btn sm pri" data-ap="${x.id}">${T("Одобрить")}</button><button class="btn sm bad" data-no="${x.id}">${T("Отклонить")}</button></td></tr>`).join("")}</table>` : `<p class="muted">${T("Новых заявок нет.")}</p>`;
     dropBrokenAvatars($("#rq"));
@@ -500,7 +501,7 @@ async function people() {
     document.querySelectorAll("[data-tog]").forEach(b => b.onclick = async () => { try { await api("/api/tg-users/" + b.dataset.tog, { method: "PATCH", body: { active: b.dataset.a !== "1" } }); loadTg(); } catch (x) { fail(x); } });
     document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => assignDlg(b.dataset.as, () => { loadTg(); loadPre(); })); } catch (e) { fail(e); } };
   $("#tg-add").onclick = () => assignDlg("", () => { loadTg(); loadPre(); });
-  loadReq(); loadPre(); loadTg();
+  loadReq(); loadPre(); loadTg(); emsBox();
   if (ME.role === "super_admin") staffBox();
 }
 
@@ -519,6 +520,26 @@ async function assignDlg(tg, done) {
       else if (numeric) await api("/api/tg-users", { method: "POST", body: { tg_id: id, name: $("#a-n").value, ...common } });
       else { const r = await api("/api/preapproved", { method: "POST", body: { username: id, ...common } }); toast(r.claimed ? T("Человек уже есть в боте: доступ открыт сразу") : T("Записан: доступ откроется при первом сообщении боту")); closeModal(); return done(); }
       closeModal(); toast(T("Сохранено")); done(); } catch (e) { fail(e); } };
+}
+// who sends the summary of the ambulance service (one person for all the regions): the phone is the proof, the person is recognised when he sends it to the bot
+async function emsBox() {
+  let r; try { r = await api("/api/ems-senders"); } catch (e) { return; }
+  if (!$("#emsbox")) return;
+  $("#emsbox").innerHTML = `<div class="card"><div class="row"><h2>🚑 ${T("Скорая помощь: кто отправляет сводку")}</h2><button class="btn pri right" id="ems-ed">${T("Изменить")}</button></div>
+    <p class="muted sm">${T("Сводку по всем регионам отправляет этот человек (или несколько): бот узнаёт его по номеру телефона, когда он отправит номер кнопкой. К учреждениям доступа это не даёт.")}</p>
+    ${r.items.length ? `<table><tr><th>${T("Ф.И.Ш.")}</th><th>${T("Телефон")}</th><th>${T("Бот")}</th></tr>${r.items.map(x => `<tr><td><b>${esc(x.fio) || "—"}</b></td><td>${esc(showPhones(x.phone))}</td><td>${x.linked ? "🤖 " + T("подключён") : `<span class="muted">${T("ещё не писал боту")}</span>`}</td></tr>`).join("")}</table>` : `<p class="muted">${T("не указан")}</p>`}</div>`;
+  $("#ems-ed").onclick = () => {
+    const rows = r.items.length ? r.items : [{ fio: "", phone: "" }];
+    const line = x => `<div class="row ems-l"><label>${T("Ф.И.Ш.")}<input class="ems-f" value="${esc(x.fio)}"></label><label>${T("Телефон")}<input class="ems-p" value="${esc(showPhones(x.phone))}" inputmode="tel" placeholder="+998 __ ___ __ __"></label></div>`;
+    modal(`<h2>${T("Скорая помощь: кто отправляет сводку")}</h2><div id="ems-lines">${rows.map(line).join("")}</div><button class="btn sm" id="ems-more">${T("+ ещё один человек")}</button>
+      <p class="muted sm">${T("Пустые строки убирают человека. Если убрать номер, доступ к сводке скорой пропадёт сразу.")}</p>
+      <div id="ems-err" class="err"></div><div class="row mt"><button class="btn pri" id="ems-ok">${T("Сохранить")}</button><button class="btn right" data-close>${T("Отмена")}</button></div>`);
+    $("#ems-more").onclick = () => $("#ems-lines").insertAdjacentHTML("beforeend", line({ fio: "", phone: "" }));
+    $("#ems-ok").onclick = async () => {
+      const items = [...document.querySelectorAll(".ems-l")].map(l => ({ fio: l.querySelector(".ems-f").value, phone: l.querySelector(".ems-p").value }));
+      try { await api("/api/ems-senders", { method: "PUT", body: { items } }); closeModal(); toast(T("Сохранено")); emsBox(); } catch (e) { $("#ems-err").textContent = e.message; }
+    };
+  };
 }
 async function staffBox() {
   const [st] = await Promise.all([api("/api/staff")]);
@@ -582,7 +603,7 @@ async function territories() {
   };
   // the region opened: its districts and all its facilities in one table, every cell is edited in place and saved when the person leaves it
   const regionView = async rid => {
-    const [d, f, rcs, ecs] = await Promise.all([api("/api/districts?region_id=" + rid), api("/api/facilities?" + qs({ region_id: rid, district_id: TERR.did, q: TERR.q, size: 200 })), api("/api/region-contacts"), api("/api/ems-contacts")]);
+    const [d, f, rcs] = await Promise.all([api("/api/districts?region_id=" + rid), api("/api/facilities?" + qs({ region_id: rid, district_id: TERR.did, q: TERR.q, size: 200 })), api("/api/region-contacts")]);
     if (!$("#tsub") || cur !== rid) return;
     const reg = META.regions.find(r => r.id === rid) || {};
     const row = (x, i) => { const m = mainOf(x);
@@ -601,7 +622,6 @@ async function territories() {
     $("#tsub").innerHTML = `<div class="row"><h2 style="margin:0">${esc(rname(reg.name_ru || ""))}</h2>${SUP ? `<button class="btn sm" id="r-ed">${T("Изменить")}</button><button class="btn sm bad" id="r-del">${T("Удалить регион")}</button>` : ""}
         <button class="btn pri right" id="f-add">${T("+ Учреждение")}</button></div>
       <div class="rhead"><span class="muted">${T("Руководитель отдела здравоохранения")}:</span> ${head ? person(head) : `<span class="muted">${T("не указан")}</span>`}${rsv ? ` <span class="muted">· ${T("резерв")}:</span> ${person(rsv)}` : ""} <button class="btn sm" id="rc-ed">${T("Изменить")}</button></div>
-      <div class="rhead"><span class="muted">${T("Скорая помощь (сводка по региону)")}:</span> ${ecs.items[rid] && (ecs.items[rid].fio || ecs.items[rid].phone) ? person(ecs.items[rid]) : `<span class="muted">${T("не указан")}</span>`} <button class="btn sm" id="ec-ed">${T("Изменить")}</button></div>
       <div id="tprop" class="props"></div>
       <div class="row mt"><select id="f-d"><option value="">${T("Все районы")}</option>${d.items.map(x => `<option value="${x.id}" ${String(x.id) === String(TERR.did) ? "selected" : ""}>${esc(nm(x))}</option>`).join("")}</select><input id="f-q" type="search" placeholder="${T("Поиск")}" value="${esc(TERR.q)}">
         <span class="muted sm">${T("Учреждений: {n} · с ответственным: {k} · с телефоном: {p}", { n: f.total, k: withC, p: withP })}</span></div>
@@ -615,7 +635,6 @@ async function territories() {
         <button class="btn sm mt" id="d-add">${T("+ Район")}</button></details>`;
     const again = () => { sideRefresh(); return regionView(rid); };
     $("#rc-ed").onclick = () => regionContactDlg(rid, rc, again);
-    $("#ec-ed").onclick = () => emsContactDlg(rid, ecs.items[rid] || { fio: "", phone: "" }, again);
     loadProps(rid);
     $("#d-add").onclick = () => nameDlg("districts", { region_id: rid }, again, true);
     document.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => nameDlg("districts", d.items.find(x => x.id === +b.dataset.ed), again));
@@ -709,17 +728,6 @@ function regionContactDlg(rid, rc, done) {
   $("#rc-ok").onclick = async () => {
     try { await api(`/api/regions/${rid}/contacts`, { method: "PUT", body: { contacts: [{ kind: "main", fio: $("#rc-f1").value, phone: $("#rc-p1").value }, { kind: "reserve", fio: $("#rc-f2").value, phone: $("#rc-p2").value }] } }); closeModal(); toast(T("Сохранено")); done(); }
     catch (e) { $("#rc-err").textContent = e.message; }
-  };
-}
-// the sender of the ambulance service of a region: the person with this phone, writing to the bot, sends the seven numbers of the ambulance for the region
-function emsContactDlg(rid, e, done) {
-  modal(`<h2>${T("Скорая помощь: кто отправляет сводку по региону")}</h2>
-    <div class="row"><label>${T("Ф.И.Ш.")}<input id="ec-f" value="${esc(e.fio)}"></label><label>${T("Телефон")}<input id="ec-p" value="${esc(showPhones(e.phone))}" inputmode="tel" placeholder="+998 __ ___ __ __"></label></div>
-    <p class="muted sm">${T("Один человек на регион. Когда он отправит боту свой номер телефона кнопкой, бот узнает в нём скорую помощь региона и будет принимать от него сводку. К учреждениям региона доступа он не получает. Пустые поля убирают отправителя.")}</p>
-    <div id="ec-err" class="err"></div><div class="row mt"><button class="btn pri" id="ec-ok">${T("Сохранить")}</button><button class="btn right" data-close>${T("Отмена")}</button></div>`);
-  $("#ec-ok").onclick = async () => {
-    try { await api(`/api/regions/${rid}/ems-contact`, { method: "PUT", body: { fio: $("#ec-f").value, phone: $("#ec-p").value } }); closeModal(); toast(T("Сохранено")); done(); }
-    catch (e) { $("#ec-err").textContent = e.message; }
   };
 }
 // the whole facility in one dialog: names, district, beds, the responsible person and a reserve one (full name and phone), who is connected in the bot

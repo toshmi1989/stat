@@ -43,10 +43,10 @@ def unsent_by_person(c, d: str, st: dict) -> dict:
 
 
 def ems_unsent(c, d: str) -> dict:
-    """{tg_id: [region rows]} of the senders of the ambulance service whose region has no report for the date."""
+    """{tg_id: [region rows]} of the senders of the ambulance service: the regions that have no report for the date."""
     out: dict = {}
-    for r in c.execute("""SELECT a.tg_id, r.id AS rid, r.name_ru, r.name_uz, u.lang FROM ems_access a JOIN tg_users u ON u.tg_id=a.tg_id JOIN regions r ON r.id=a.region_id
-                          LEFT JOIN ems_reports e ON e.region_id=r.id AND e.report_date=? WHERE a.active=1 AND u.active=1 AND r.active=1 AND e.id IS NULL ORDER BY r.sort""", (d,)):
+    for r in c.execute("""SELECT s.tg_id, r.id AS rid, r.name_ru, r.name_uz, u.lang FROM ems_senders s JOIN tg_users u ON u.tg_id=s.tg_id CROSS JOIN regions r
+                          LEFT JOIN ems_reports e ON e.region_id=r.id AND e.report_date=? WHERE u.active=1 AND r.active=1 AND e.id IS NULL ORDER BY r.sort""", (d,)):
         out.setdefault(r["tg_id"], []).append(r)
     return out
 

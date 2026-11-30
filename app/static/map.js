@@ -1,5 +1,6 @@
 // Map of Uzbekistan: regions pulse by the numbers the regions report. Outlines: uzmap.js (tools/build_map.py).
-const MAP_METRICS = [["occupancy", T("Загрузка коек"), "%"], ["visits", T("Обращения"), ""], ["severe", T("Тяжёлые"), ""], ["extreme", T("Крайне тяжёлые"), ""], ["not_reported", T("Не сдали отчёт"), ""]];
+const MAP_METRICS = [["occupancy", T("Загрузка коек"), "%"], ["visits", T("Обращения"), ""], ["severe", T("Тяжёлые"), ""], ["extreme", T("Крайне тяжёлые"), ""], ["not_reported", T("Не сдали отчёт"), ""],
+  ["ems_orvi", "🚑 " + T("ОРВИ и температура"), ""], ["ems_hosp", "🚑 " + T("Госпитализации скорой"), ""], ["ems_not_reported", "🚑 " + T("Не сдали (скорая)"), ""]];
 let MAPM = "occupancy", NO_OCC = false, OCC_EST = false;                       // NO_OCC: nobody reports the occupied beds (the question is switched off): no occupancy view
 const mapMetrics = () => (NO_OCC ? MAP_METRICS.filter(x => x[0] !== "occupancy") : MAP_METRICS).map(x => x[0] === "occupancy" && OCC_EST ? [x[0], T("Загрузка коек (расч.)"), x[2]] : x);
 // The views change by themselves every 3 seconds; a view the person picks stays for a minute, then the changing goes on.
@@ -19,13 +20,13 @@ function mapAutoStart() {
   }, 1000);
 }
 const mapShort = n => LANG === "uz" ? uzShort(n) : n.replace("Республика ", "").replace("Каракалпакстан", "Каракалп.").replace(" область", "").replace("город ", "г. ");
-function mapValue(r, m) { return m === "not_reported" ? Math.max((r.facilities || 0) - (r.reported || 0), 0) : r.values[m]; }
+function mapValue(r, m) { if (m === "ems_not_reported") return r.ems_sent ? 0 : 1; return m === "not_reported" ? Math.max((r.facilities || 0) - (r.reported || 0), 0) : r.values[m]; }
 // state of a region: occupancy by the thresholds of the settings; the other figures have no norm, so by the share of the leading region
 function mapStates(rows, m, th) {
   const vals = rows.map(r => mapValue(r, m)), max = Math.max(0, ...vals.map(v => v || 0));
   return rows.map((r, i) => {
     const v = vals[i];
-    if (v == null || (r.reported === 0 && m !== "not_reported")) return { r, v, st: "none", k: 0 };
+    if (v == null || (m.startsWith("ems_") ? (r.ems_days === 0 && m !== "ems_not_reported") : (r.reported === 0 && m !== "not_reported"))) return { r, v, st: "none", k: 0 };
     if (m === "occupancy") return { r, v, st: v >= th.critical ? "critical" : v >= th.elevated ? "warning" : "normal", k: clamp(v / 100, 0, 1) };
     const k = max ? v / max : 0;
     const st = v <= 0 ? "normal" : m === "extreme" ? "critical" : k >= 0.75 ? "critical" : k >= 0.4 ? "warning" : "normal";

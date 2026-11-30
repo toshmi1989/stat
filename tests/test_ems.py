@@ -8,8 +8,9 @@ from test_bot import SENT, bot, cb, last, msg  # noqa: F401  (the fixture `bot` 
 SU = {"id": 1, "role": "super_admin", "regions": None}
 
 
-def contact(client, rid=1, phone="90 123 45 67", fio="Каримов А."):
-    return client.put(f"/api/regions/{rid}/ems-contact", json={"fio": fio, "phone": phone})
+def contact(client, phone="90 123 45 67", fio="Каримов А."):
+    """The administrator writes the sender into the section «Доступы»: one person for all the regions."""
+    return client.put("/api/ems-senders", json={"items": [{"fio": fio, "phone": phone}]})
 
 
 def sender(bot, uid=770001, phone="998901234567"):
@@ -18,24 +19,27 @@ def sender(bot, uid=770001, phone="998901234567"):
     bot.handle_update({"message": {"chat": {"id": uid, "type": "private"}, "from": {"id": uid, "first_name": "Али"}, "contact": {"user_id": uid, "phone_number": phone}}})
 
 
-def test_the_phone_of_the_sender_makes_him_the_ambulance_of_the_region(client, bot):
+def test_the_phone_of_the_sender_makes_him_the_ambulance_of_all_the_regions(client, bot):
+    from app import ems
     from app.db import connect
     assert contact(client).status_code == 200
     sender(bot)
     c = connect()
-    assert c.execute("SELECT region_id, active FROM ems_access WHERE tg_id='770001'").fetchone()["region_id"] == 1
-    assert "Скорая" in last(770001) or "Республика" in last(770001) or "ответствен" in last(770001).lower()
+    assert len(ems.user_regions(c, "770001")) == 14 and c.execute("SELECT tg_id FROM ems_senders").fetchone()["tg_id"] == "770001"
     assert not c.execute("SELECT 1 FROM assignments WHERE tg_id='770001'").fetchall() and not c.execute("SELECT 1 FROM region_access WHERE tg_id='770001'").fetchall()   # no access to the facilities
-    assert client.get("/api/ems-contacts").json()["items"]["1"]["linked"] is True
+    assert client.get("/api/ems-senders").json()["items"][0]["linked"] is True
     assert contact(client, phone="12").status_code == 400                                      # a wrong phone is refused
+    client.put("/api/ems-senders", json={"items": []})                                           # the phone is removed: the access goes at once
+    assert ems.user_regions(connect(), "770001") == []
 
 
 def test_a_phone_written_after_the_person_came_links_him_too(client, bot):
+    from app import ems
     from app.db import connect
     sender(bot)                                                                                  # he wrote first: no access yet
-    assert not connect().execute("SELECT 1 FROM ems_access").fetchall()
+    assert not ems.user_regions(connect(), "770001")
     contact(client)
-    assert connect().execute("SELECT region_id FROM ems_access WHERE tg_id='770001'").fetchone()["region_id"] == 1
+    assert len(ems.user_regions(connect(), "770001")) == 14
 
 
 def test_the_bot_asks_seven_questions_with_limits_and_saves_the_report(client, bot):
@@ -45,6 +49,8 @@ def test_the_bot_asks_seven_questions_with_limits_and_saves_the_report(client, b
     sender(bot)
     from app.bot import t
     msg(bot, 770001, t("ru", "m_submit"))
+    assert "Выберите регион" in last(770001) and "0 из 14" in last(770001)                          # all the regions as buttons
+    cb(bot, 770001, "em:r:1")
     assert "За какой день" in last(770001)
     d = today().isoformat()
     cb(bot, 770001, f"em:d:1:{d}")
@@ -59,17 +65,18 @@ def test_the_bot_asks_seven_questions_with_limits_and_saves_the_report(client, b
         msg(bot, 770001, a)
     assert "Проверьте цифры" in last(770001) and "<b>40</b>" in last(770001)
     cb(bot, 770001, "em:ok")
-    assert "принята" in last(770001)
+    assert any("принята" in tt for c, tt, m in SENT if c == "770001") and "1 из 14" in last(770001)        # accepted; the list of the regions again, ✅ at this one
     rep = ems.get_report(connect(), 1, d)
     assert rep["values"] == {"ems_calls": 100, "ems_orvi": 40, "ems_orvi_children": 10, "ems_orvi_pregnant": 3, "ems_hosp": 12, "ems_hosp_children": 4, "ems_hosp_pregnant": 1} and rep["version"] == 1
     msg(bot, 770001, t("ru", "m_submit"))                                                       # the second report of the day replaces the first
+    cb(bot, 770001, "em:r:1")
     cb(bot, 770001, f"em:d:1:{d}")
     for i in range(7):
         msg(bot, 770001, f"↩️ Оставить: {[100, 40, 10, 3, 12, 4, 1][i]}" if i != 1 else "50")
     cb(bot, 770001, "em:ok")
-    assert "обновлена" in last(770001) and ems.get_report(connect(), 1, d)["version"] == 2 and ems.get_report(connect(), 1, d)["values"]["ems_orvi"] == 50
+    assert any("обновлена" in tt for c, tt, m in SENT if c == "770001") and ems.get_report(connect(), 1, d)["version"] == 2 and ems.get_report(connect(), 1, d)["values"]["ems_orvi"] == 50
     msg(bot, 770001, t("ru", "m_status"))
-    assert "отправлена" in last(770001)
+    assert "отправлена" in last(770001) and "ещё не отправлена" in last(770001)                  # the status lists the regions: one sent, the others not
 
 
 def test_a_report_with_a_part_bigger_than_the_whole_is_refused(client):
@@ -127,6 +134,18 @@ def test_the_sender_gets_a_reminder_until_the_report_of_the_day_is_in(client, bo
     contact(client)
     sender(bot)
     res = [r for r in notify.run_due(datetime.fromisoformat(today().isoformat() + "T15:00:00"), force=True, dry=True) if r["kind"] == "ems_remind"]
-    assert res and res[0]["tg_id"] == "770001" and res[0]["status"] == "would_send"
-    _rep(1, today().isoformat(), 10, 5, 1)
+    assert res and res[0]["tg_id"] == "770001" and res[0]["status"] == "would_send" and len(res[0]["regions"]) == 14
+    for rid in range(1, 15):
+        _rep(rid, today().isoformat(), 10, 5, 1)
     assert not [r for r in notify.run_due(datetime.fromisoformat(today().isoformat() + "T15:00:00"), force=True, dry=True) if r["kind"] == "ems_remind"]
+
+
+def test_phones_written_per_region_before_become_the_list_of_senders(client):
+    """The first version took one person per region: those phones become the senders of all the regions, once."""
+    from app.db import connect, init_db, tx
+    with tx() as c:
+        c.execute("INSERT INTO ems_contacts(region_id, fio, phone) VALUES (1, 'Каримов А.', '998901234567'), (2, 'Каримов А.', '998901234567'), (3, 'Саидов Б.', '998931112233')")
+        c.execute("DELETE FROM ems_senders")
+        c.execute("DELETE FROM settings WHERE key='ems_v2'")
+    init_db(); init_db()
+    assert sorted(x["phone"] for x in connect().execute("SELECT phone FROM ems_senders")) == ["998901234567", "998931112233"]

@@ -113,7 +113,7 @@ T["uz"].update({
 })
 
 T["ru"].update({
-    "ems_role": "Скорая помощь: сводка по региону", "ems_remind": "🚑 <b>Сводка скорой помощи за {date} ещё не отправлена</b>\n\n{items}", "ems_pick": "🚑 <b>Скорая помощь · {region}</b>\n\nЗа какой день отправить сводку?", "ems_today": "Сегодня ({d})", "ems_yday": "Вчера ({d})",
+    "ems_role": "Скорая помощь: сводка по всем регионам", "ems_regions": "🚑 <b>Скорая помощь</b>\n\nВыберите регион, за который отправляете сводку. ✅ — за сегодня уже отправлено ({n} из {total}).", "ems_remind": "🚑 <b>Сводка скорой помощи за {date} ещё не отправлена</b>\n\n{items}", "ems_pick": "🚑 <b>Скорая помощь · {region}</b>\n\nЗа какой день отправить сводку?", "ems_today": "Сегодня ({d})", "ems_yday": "Вчера ({d})",
     "ems_preview": "🚑 <b>{region}</b> · {date}\n\n{lines}\n\nПроверьте цифры и отправьте.", "ems_send": "✅ Отправить", "ems_fix": "✏️ Изменить",
     "ems_saved": "✅ Сводка скорой помощи за {date} принята ({region}). Спасибо!", "ems_replaced": "✅ Сводка скорой помощи за {date} обновлена ({region}). Спасибо!",
     "ems_st_sent": "🚑 <b>{region}</b>: сводка за {date} ✅ отправлена", "ems_st_none": "🚑 <b>{region}</b>: сводка за {date} ❌ ещё не отправлена",
@@ -127,7 +127,7 @@ T["ru"].update({
     "bad_contact": "⚠️ Нужен ваш собственный номер: нажмите кнопку «📱 Отправить мой номер телефона» (контакт другого человека не подходит).",
 })
 T["uz"].update({
-    "ems_role": "Tez yordam: viloyat bo‘yicha hisobot", "ems_remind": "🚑 <b>{date} uchun tez yordam hisoboti hali yuborilmagan</b>\n\n{items}", "ems_pick": "🚑 <b>Tez yordam · {region}</b>\n\nQaysi kun uchun hisobot yuborasiz?", "ems_today": "Bugun ({d})", "ems_yday": "Kecha ({d})",
+    "ems_role": "Tez yordam: barcha viloyatlar bo‘yicha hisobot", "ems_regions": "🚑 <b>Tez yordam</b>\n\nQaysi viloyat uchun hisobot yuborasiz? ✅ — bugun uchun yuborilgan ({n} / {total}).", "ems_remind": "🚑 <b>{date} uchun tez yordam hisoboti hali yuborilmagan</b>\n\n{items}", "ems_pick": "🚑 <b>Tez yordam · {region}</b>\n\nQaysi kun uchun hisobot yuborasiz?", "ems_today": "Bugun ({d})", "ems_yday": "Kecha ({d})",
     "ems_preview": "🚑 <b>{region}</b> · {date}\n\n{lines}\n\nRaqamlarni tekshiring va yuboring.", "ems_send": "✅ Yuborish", "ems_fix": "✏️ O‘zgartirish",
     "ems_saved": "✅ Tez yordam hisoboti {date} uchun qabul qilindi ({region}). Rahmat!", "ems_replaced": "✅ Tez yordam hisoboti {date} uchun yangilandi ({region}). Rahmat!",
     "ems_st_sent": "🚑 <b>{region}</b>: {date} uchun hisobot ✅ yuborilgan", "ems_st_none": "🚑 <b>{region}</b>: {date} uchun hisobot ❌ hali yuborilmagan",
@@ -957,13 +957,15 @@ def form_input(c, user, chat, st: dict, text: str, has: bool) -> None:
 
 # ---------------------------------------------------------------- the ambulance service: seven numbers for a region
 def ems_begin(c, user, chat, has) -> None:
+    """The sender of the ambulance service sends for every region: the regions as buttons, ✅ where today's summary is in already."""
     lang = user["lang"]
     regs = ems.user_regions(c, user["tg_id"])
     if not regs:
         return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
-    if len(regs) == 1:
-        return ems_pick_date(c, user, chat, regs[0]["id"])
-    tg.send(chat, t(lang, "pick_region"), ik([[btn(nm(r, lang), f"em:r:{r['id']}")] for r in regs]))
+    d = today().isoformat()
+    sent = {r["region_id"] for r in c.execute("SELECT region_id FROM ems_reports WHERE report_date=?", (d,))}
+    btns = [btn(("✅ " if r["id"] in sent else "▫️ ") + nm(r, lang)[:28], f"em:r:{r['id']}") for r in regs]
+    tg.send(chat, t(lang, "ems_regions", n=len(sent & {r["id"] for r in regs}), total=len(regs)), ik([btns[i:i + 2] for i in range(0, len(btns), 2)]))
 
 
 def ems_pick_date(c, user, chat, rid: int) -> None:
@@ -1074,6 +1076,8 @@ def ems_callback(c, user, chat, p: list, has: bool) -> None:
         set_state(c, tid)
         r = c.execute("SELECT name_ru, name_uz FROM regions WHERE id=?", (data["rid"],)).fetchone()
         tg.send(chat, t(lang, "ems_replaced" if res["replaced"] else "ems_saved", date=data["date"], region=esc(nm(r, lang))), main_kb(lang, has))
+        if len(ems.user_regions(c, tid)) > 1:
+            ems_begin(c, user, chat, has)                                      # the next region
 
 
 NOTE_MAX = 1000

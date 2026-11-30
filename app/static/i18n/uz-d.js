@@ -208,4 +208,11 @@ Object.assign(window.UZ, {
   "Вызовов всего": "Jami chaqiruvlar",
   "ОРВИ и температура": "ORVI va harorat",
   "ОРВИ: 3 дня к предыдущим": "ORVI: 3 kun oldingisiga nisbatan",
+  "Скорая помощь: кто отправляет сводку": "Tez yordam: hisobotni kim yuboradi",
+  "Сводку по всем регионам отправляет этот человек (или несколько): бот узнаёт его по номеру телефона, когда он отправит номер кнопкой. К учреждениям доступа это не даёт.": "Barcha viloyatlar hisobotini shu kishi (yoki bir nechta kishi) yuboradi: bot uni telefon raqami orqali, raqamni tugma bilan yuborganda taniydi. Bu muassasalarga ruxsat bermaydi.",
+  "+ ещё один человек": "+ yana bir kishi",
+  "Пустые строки убирают человека. Если убрать номер, доступ к сводке скорой пропадёт сразу.": "Bo‘sh qatorlar kishini olib tashlaydi. Raqam olib tashlansa, tez yordam hisobotiga ruxsat darhol yo‘qoladi.",
+  "ещё не писал боту": "botga hali yozmagan",
+  "Не сдали (скорая)": "Topshirmadi (tez yordam)",
+  "Бот": "Bot",
 })

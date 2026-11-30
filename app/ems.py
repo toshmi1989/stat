@@ -52,48 +52,52 @@ def check(c, values: dict, lang: str = "ru") -> list[str]:
 
 # ---------------------------------------------------------------- who sends
 def user_regions(c, tg_id: str) -> list:
-    return c.execute("""SELECT r.id, r.name_ru, r.name_uz FROM ems_access a JOIN tg_users u ON u.tg_id=a.tg_id JOIN regions r ON r.id=a.region_id
-                        WHERE a.tg_id=? AND a.active=1 AND u.active=1 AND r.active=1 ORDER BY r.sort""", (str(tg_id),)).fetchall()
+    """A sender of the ambulance service sends for every region."""
+    if not c.execute("SELECT 1 FROM ems_senders s JOIN tg_users u ON u.tg_id=s.tg_id WHERE s.tg_id=? AND u.active=1", (str(tg_id),)).fetchone():
+        return []
+    return c.execute("SELECT id, name_ru, name_uz FROM regions WHERE active=1 ORDER BY sort, id").fetchall()
 
 
-def contacts_of(c) -> dict:
-    return {x["region_id"]: dict(x) for x in c.execute("SELECT id, region_id, fio, phone FROM ems_contacts ORDER BY id")}
+def senders(c) -> list:
+    """The list of the senders; `linked`: the person with that phone has already sent it to the bot (and so is recognised)."""
+    return [dict(x) | {"linked": bool(x["tg_id"])} for x in c.execute("SELECT id, fio, phone, tg_id FROM ems_senders ORDER BY id")]
 
 
-def replace_contact(c, region_id: int, fio: str, phone_raw: str) -> None:
-    """The sender of the region (full name and phone), as the administrator writes it: an empty one removes it. The person of the bot with that phone is linked at once."""
-    c.execute("DELETE FROM ems_contacts WHERE region_id=?", (region_id,))
-    fio = editor.clean_fio(fio)
-    phone = ",".join(dict.fromkeys(editor.phones(phone_raw)))
-    if fio or phone:
-        c.execute("INSERT INTO ems_contacts(region_id, fio, phone, created_at, updated_at) VALUES (?,?,?,?,?)", (region_id, fio, phone, now(), now()))
-    link_region(c, region_id)
+def replace_senders(c, items: list) -> None:
+    """The list as the administrator writes it (full name, phone; an empty line is dropped). A phone that stays keeps its link to the person of the bot, a phone that goes loses the access
+    at once; people of the bot whose verified phone is in the list are recognised now."""
+    keep, seen = {}, set()
+    for x in (items or [])[:20]:
+        fio = editor.clean_fio(x.get("fio"))
+        for ph in dict.fromkeys(editor.phones(x.get("phone"))):
+            if ph and ph not in seen:
+                seen.add(ph)
+                keep[ph] = fio
+    old = {r["phone"]: r for r in c.execute("SELECT * FROM ems_senders")}
+    for ph, r in old.items():
+        if ph not in keep:
+            c.execute("DELETE FROM ems_senders WHERE id=?", (r["id"],))
+    for ph, fio in keep.items():
+        if ph in old:
+            c.execute("UPDATE ems_senders SET fio=? WHERE id=?", (fio, old[ph]["id"]))
+        else:
+            c.execute("INSERT INTO ems_senders(fio, phone, created_at) VALUES (?,?,?)", (fio, ph, now()))
+    for u in c.execute("SELECT tg_id, phone FROM tg_users WHERE phone!='' AND active=1").fetchall():
+        link_phone(c, u)
 
 
 def link_phone(c, row) -> list[dict]:
-    """A person whose verified phone is the phone of the sender of a region becomes the sender of it (and nothing else: no access to the facilities)."""
+    """A person whose verified phone is the phone of a sender becomes the sender (for all the regions, and nothing else: no access to the facilities). Returns what is new."""
     if not row or not row["phone"]:
         return []
     out = []
-    for k in c.execute("""SELECT k.region_id, k.fio, r.name_ru, r.name_uz FROM ems_contacts k JOIN regions r ON r.id=k.region_id WHERE r.active=1 AND (',' || k.phone || ',') LIKE ?""",
-                       ("%," + row["phone"] + ",%",)).fetchall():
-        have = c.execute("SELECT active FROM ems_access WHERE tg_id=? AND region_id=?", (row["tg_id"], k["region_id"])).fetchone()
-        if have and have["active"]:
+    for k in c.execute("SELECT id, fio, tg_id FROM ems_senders WHERE phone=?", (row["phone"],)).fetchall():
+        if k["tg_id"] == row["tg_id"]:
             continue
-        c.execute("""INSERT INTO ems_access(tg_id, region_id, fio, active, created_at) VALUES (?,?,?,1,?)
-                     ON CONFLICT(tg_id, region_id) DO UPDATE SET active=1, fio=excluded.fio""", (row["tg_id"], k["region_id"], k["fio"], now()))
-        audit(c, "ems.linked", "region", k["region_id"], {"tg_id": row["tg_id"]}, actor="phone " + row["phone"])
-        out.append({"region_id": k["region_id"], "name_ru": k["name_ru"], "name_uz": k["name_uz"]})
+        c.execute("UPDATE ems_senders SET tg_id=? WHERE id=?", (row["tg_id"], k["id"]))
+        audit(c, "ems.linked", "ems_sender", k["id"], {"tg_id": row["tg_id"]}, actor="phone " + row["phone"])
+        out.append({"name_ru": "Скорая помощь (все регионы)", "name_uz": "Tez yordam (barcha viloyatlar)"})
     return out
-
-
-def link_region(c, region_id: int) -> int:
-    n = 0
-    for k in c.execute("SELECT phone FROM ems_contacts WHERE region_id=?", (region_id,)).fetchall():
-        for ph in editor.phones(k["phone"]):
-            for u in c.execute("SELECT tg_id, phone FROM tg_users WHERE phone=? AND active=1", (ph,)).fetchall():
-                n += len(link_phone(c, u))
-    return n
 
 
 # ---------------------------------------------------------------- the reports
@@ -186,11 +190,7 @@ def overview(c, user, d1: str, d2: str, region_id=None) -> dict:
         h = hosp.get(r["id"], {})
         rows.append({"id": r["id"], "name": r["name_ru"], "name_uz": r["name_uz"], "reported_days": len(days), "sent_today": today_s in days, "last_date": max(days) if days else "",
                      "values": sums, "share": round(100 * sums["ems_orvi"] / sums["ems_calls"], 1) if sums.get("ems_calls") else None,
-                     "hospital": {"hosp_flu": h.get("hosp_flu"), "visits_flu": h.get("visits_flu")}, "contact": None})
-    ctc = contacts_of(c)
-    for row in rows:
-        k = ctc.get(row["id"])
-        row["contact"] = {"fio": k["fio"], "phone": k["phone"]} if k else None
+                     "hospital": {"hosp_flu": h.get("hosp_flu"), "visits_flu": h.get("visits_flu")}})
     ref = date.fromisoformat(d2)
     g, a, b = _growth(by_day, "ems_orvi", ref) if by_day else (None, 0, 0)
     reported = sum(1 for r in rows if r["reported_days"])
