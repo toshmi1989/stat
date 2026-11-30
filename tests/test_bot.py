@@ -5,7 +5,7 @@ from conftest import make_facility, put_report
 
 SENT = []
 DOCS = []
-NOTE_SKIP = "⏭ Без сообщения, продолжить"        # the last question of the bot: an optional message for the Ministry
+NOTE_SKIP = "✅ Нет сообщения"        # the last question of the bot: an optional message for the Ministry
 
 
 @pytest.fixture()
@@ -417,7 +417,7 @@ def test_questionnaire_in_uzbek_latin_with_clear_questions_and_limits(bot):
     for a in ["2", "3", "2", "1", "1", "4", "1", "0", "0", "1"]:                                      # questions 5..14 (flu visits 2 <= 5; hospitalised 3, with flu 2; 7 and 8 <= 2; severe 4 <= visits 5)
         msg(bot, 700790, a)
     assert "15-savol / 15" in last(700790) and "Sog‘liqni saqlash vazirligiga xabar" in last(700790) and "maxfiy" in last(700790)
-    msg(bot, 700790, "⏭ Xabarsiz davom etish")
+    msg(bot, 700790, "✅ Xabar yo‘q")
     prev = last(700790)
     assert "7. Shundan gripp va ORVI bilan kasallangan bemorlar soni: <b>2</b>" in prev and "14. " in prev
 
@@ -737,3 +737,62 @@ def test_hints_are_shown_under_the_question_when_they_are_on(bot):
         c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('q_hints','1')")
     cb(bot, 820003, f"sf:{f}"); cb(bot, 820003, f"sd:{f}:2026-02-10")
     assert "Все койки учреждения" in last(820003)
+
+
+def _to_the_last_question(bot, uid):
+    from app.db import connect
+    f = make_facility(1, "Район А", f"Больница {uid}")
+    assign(uid, f)
+    cb(bot, uid, f"sd:{f}:2026-02-10")
+    for a in ANS:
+        msg(bot, uid, a)
+    return f
+
+
+def _buttons(uid):
+    kb = [m for c, t, m in SENT if c == str(uid) and m][-1]
+    return [x["text"] for row in kb["keyboard"] for x in row]
+
+
+def test_the_message_for_the_ministry_is_asked_with_two_buttons_and_no_goes_on_by_itself(bot):
+    f = _to_the_last_question(bot, 701001)
+    assert "Сообщение для Министерства" in last(701001) and "✅ Нет сообщения" in _buttons(701001) and "💬 Есть сообщение" in _buttons(701001) and "Пропустить" not in " ".join(_buttons(701001))
+    msg(bot, 701001, "✅ Нет сообщения")
+    assert "Сообщение для Министерства: нет" in last(701001)                       # the check of the report, without any further step
+
+
+def test_yes_asks_for_the_text_and_back_returns_to_the_two_buttons(bot):
+    from app.db import connect
+    f = _to_the_last_question(bot, 701002)
+    msg(bot, 701002, "💬 Есть сообщение")
+    assert "Напишите сообщение" in last(701002) and "💬 Есть сообщение" not in _buttons(701002)
+    from app.bot import t
+    msg(bot, 701002, t("ru", "back"))
+    assert "✅ Нет сообщения" in _buttons(701002)
+    msg(bot, 701002, "💬 Есть сообщение")
+    msg(bot, 701002, "Нет тест-систем в больнице")
+    assert "Нет тест-систем в больнице" in last(701002)
+
+
+def test_a_typed_no_is_an_answer_and_not_a_message_for_the_ministry(bot):
+    _to_the_last_question(bot, 701003)
+    msg(bot, 701003, "нет сообщений")                                              # what people used to write into the field
+    assert "Сообщение для Министерства: нет" in last(701003) and "нет сообщений" not in last(701003).replace("Сообщение для Министерства: нет", "")
+    _to_the_last_question(bot, 701004)
+    msg(bot, 701004, "Yo‘q")
+    assert "Сообщение для Министерства: нет" in last(701004) and "Yo‘q" not in last(701004)
+    _to_the_last_question(bot, 701005)
+    msg(bot, 701005, "Нет воды в отделении")                                       # a real message that starts with «нет» is a message
+    assert "Нет воды в отделении" in last(701005)
+
+
+def test_the_message_can_be_changed_at_the_check_with_the_same_two_buttons(bot):
+    from app.bot import t
+    _to_the_last_question(bot, 701006)
+    msg(bot, 701006, "✅ Нет сообщения")
+    cb(bot, 701006, "ch")
+    cb(bot, 701006, "ef:__note")
+    assert "✅ Нет сообщения" in _buttons(701006) and "💬 Есть сообщение" in _buttons(701006)
+    msg(bot, 701006, "💬 Есть сообщение")
+    msg(bot, 701006, "Нужны лекарства")
+    assert "Нужны лекарства" in last(701006)
