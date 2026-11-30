@@ -375,6 +375,20 @@ def api_ems(request: Request, region_id: int | None = None):
         c.close()
 
 
+@app.get("/api/ems/template.xlsx")
+def api_ems_template(request: Request):
+    """The Excel form of the summary of the ambulance service (the date at the top, a row per region)."""
+    me(request)
+    lang = web_lang(request)
+    c = connect()
+    try:
+        data = ems.template_xlsx(c, lang)
+    finally:
+        c.close()
+    name = "tez_yordam_shablon.xlsx" if lang == "uz" else "skoraya_shablon.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.get("/api/ems-senders")
 def api_ems_senders(request: Request):
     """Who sends the summary of the ambulance service (for all the regions): the section «Доступы»."""

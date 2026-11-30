@@ -92,14 +92,15 @@ def run_due(at=None, force: bool = False, dry: bool = False) -> list[dict]:
             for n, slot in enumerate(slots):                      # the ambulance service: the same times, a message of its own
                 if not (force or dry or _slot_due(slot, at)):
                     continue
-                for tid, regs in ems_unsent(c, d).items():
+                due = (at.date() - timedelta(days=1)).isoformat()                 # the summary of the ambulance service is collected for yesterday
+                for tid, regs in ems_unsent(c, due).items():
                     rec = {"kind": "ems_remind", "slot": slot, "tg_id": tid, "regions": [x["name_ru"] for x in regs], "status": ""}
                     if _logged(c, "ems_remind", tid, d, slot) and not force:
                         rec["status"] = "already"
                         res.append(rec)
                         continue
                     lang = regs[0]["lang"]
-                    text = bot.t(lang, "ems_remind", date=d, items="\n".join(f"🚑 {bot.esc(bot.nm(x, lang))}" for x in regs))
+                    text = bot.t(lang, "ems_remind", date=due, items="\n".join(f"🚑 {bot.esc(bot.nm(x, lang))}" for x in regs))
                     if dry:
                         rec["status"] = "would_send"
                         res.append(rec)
