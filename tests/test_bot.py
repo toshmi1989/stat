@@ -5,7 +5,7 @@ from conftest import make_facility, put_report
 
 SENT = []
 DOCS = []
-NOTE_SKIP = "✅ Нет сообщения"        # the last question of the bot: an optional message for the Ministry
+NOTE_SKIP = "❌ Нет сообщения"        # the last question of the bot: an optional message for the Ministry
 
 
 @pytest.fixture()
@@ -417,7 +417,7 @@ def test_questionnaire_in_uzbek_latin_with_clear_questions_and_limits(bot):
     for a in ["2", "3", "2", "1", "1", "4", "1", "0", "0", "1"]:                                      # questions 5..14 (flu visits 2 <= 5; hospitalised 3, with flu 2; 7 and 8 <= 2; severe 4 <= visits 5)
         msg(bot, 700790, a)
     assert "15-savol / 15" in last(700790) and "Sog‘liqni saqlash vazirligiga xabar" in last(700790) and "maxfiy" in last(700790)
-    msg(bot, 700790, "✅ Xabar yo‘q")
+    msg(bot, 700790, "❌ Xabar yo‘q")
     prev = last(700790)
     assert "7. Shundan gripp va ORVI bilan kasallangan bemorlar soni: <b>2</b>" in prev and "14. " in prev
 
@@ -750,28 +750,46 @@ def _to_the_last_question(bot, uid):
 
 
 def _buttons(uid):
-    kb = [m for c, t, m in SENT if c == str(uid) and m][-1]
-    return [x["text"] for row in kb["keyboard"] for x in row]
+    """The texts of the buttons under the last message: inline ones (under the question) or, when there are none, the reply keyboard."""
+    mk = [m for c, t, m in SENT if c == str(uid) and m][-1]
+    return [x["text"] for row in mk.get("inline_keyboard", mk.get("keyboard", [])) for x in row]
 
 
 def test_the_message_for_the_ministry_is_asked_with_two_buttons_and_no_goes_on_by_itself(bot):
     f = _to_the_last_question(bot, 701001)
-    assert "Сообщение для Министерства" in last(701001) and "✅ Нет сообщения" in _buttons(701001) and "💬 Есть сообщение" in _buttons(701001) and "Пропустить" not in " ".join(_buttons(701001))
-    msg(bot, 701001, "✅ Нет сообщения")
+    assert "Сообщение для Министерства" in last(701001) and "❌ Нет сообщения" in _buttons(701001) and "💬 Есть сообщение" in _buttons(701001) and "Пропустить" not in " ".join(_buttons(701001))
+    mk = [m for c, t, m in SENT if c == "701001" and m][-1]
+    assert "inline_keyboard" in mk                                                 # the buttons are under the question itself
+    cb(bot, 701001, "nt:n")
     assert "Сообщение для Министерства: нет" in last(701001)                       # the check of the report, without any further step
 
 
 def test_yes_asks_for_the_text_and_back_returns_to_the_two_buttons(bot):
-    from app.db import connect
-    f = _to_the_last_question(bot, 701002)
-    msg(bot, 701002, "💬 Есть сообщение")
+    _to_the_last_question(bot, 701002)
+    cb(bot, 701002, "nt:y")
     assert "Напишите сообщение" in last(701002) and "💬 Есть сообщение" not in _buttons(701002)
-    from app.bot import t
-    msg(bot, 701002, t("ru", "back"))
-    assert "✅ Нет сообщения" in _buttons(701002)
-    msg(bot, 701002, "💬 Есть сообщение")
+    cb(bot, 701002, "nt:b")
+    assert "❌ Нет сообщения" in _buttons(701002) and "Сообщение для Министерства" in last(701002)
+    cb(bot, 701002, "nt:y")
     msg(bot, 701002, "Нет тест-систем в больнице")
     assert "Нет тест-систем в больнице" in last(701002)
+
+
+def test_cancel_and_back_under_the_question(bot):
+    _to_the_last_question(bot, 701007)
+    cb(bot, 701007, "nt:b")
+    assert "Вопрос 14 из 15" in last(701007)                                       # back to the last number
+    msg(bot, 701007, "6")
+    cb(bot, 701007, "nt:c")
+    assert "тмен" in last(701007)                                                  # cancelled
+
+
+def test_the_old_check_mark_button_and_a_stale_button_of_the_previous_question_are_understood(bot):
+    _to_the_last_question(bot, 701008)
+    msg(bot, 701008, "↩️ Оставить: 6")                                            # the button of the previous question that is still on the screen: not a message
+    assert "Сообщение для Министерства" in last(701008) and "Оставить" not in last(701008).split("Сообщение для Министерства")[-1][:5]
+    msg(bot, 701008, "✅ Нет сообщения")                                           # the first version of the button
+    assert "Сообщение для Министерства: нет" in last(701008)
 
 
 def test_a_typed_no_is_an_answer_and_not_a_message_for_the_ministry(bot):
@@ -787,12 +805,11 @@ def test_a_typed_no_is_an_answer_and_not_a_message_for_the_ministry(bot):
 
 
 def test_the_message_can_be_changed_at_the_check_with_the_same_two_buttons(bot):
-    from app.bot import t
     _to_the_last_question(bot, 701006)
-    msg(bot, 701006, "✅ Нет сообщения")
+    cb(bot, 701006, "nt:n")
     cb(bot, 701006, "ch")
     cb(bot, 701006, "ef:__note")
-    assert "✅ Нет сообщения" in _buttons(701006) and "💬 Есть сообщение" in _buttons(701006)
-    msg(bot, 701006, "💬 Есть сообщение")
+    assert "❌ Нет сообщения" in _buttons(701006) and "💬 Есть сообщение" in _buttons(701006)
+    cb(bot, 701006, "nt:y")
     msg(bot, 701006, "Нужны лекарства")
     assert "Нужны лекарства" in last(701006)
