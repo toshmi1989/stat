@@ -8,8 +8,9 @@ from test_bot import SENT, bot, cb, last, msg  # noqa: F401  (the fixture `bot` 
 SU = {"id": 1, "role": "super_admin", "regions": None}
 
 
-def contact(client, rid=1, phone="90 123 45 67", fio="Каримов А."):
-    return client.put(f"/api/regions/{rid}/ems-contact", json={"fio": fio, "phone": phone})
+def contact(client, phone="90 123 45 67", fio="Каримов А."):
+    """The administrator writes the sender into the section «Доступы»: one person for all the regions."""
+    return client.put("/api/ems-senders", json={"items": [{"fio": fio, "phone": phone}]})
 
 
 def sender(bot, uid=770001, phone="998901234567"):
@@ -18,35 +19,42 @@ def sender(bot, uid=770001, phone="998901234567"):
     bot.handle_update({"message": {"chat": {"id": uid, "type": "private"}, "from": {"id": uid, "first_name": "Али"}, "contact": {"user_id": uid, "phone_number": phone}}})
 
 
-def test_the_phone_of_the_sender_makes_him_the_ambulance_of_the_region(client, bot):
+def test_the_phone_of_the_sender_makes_him_the_ambulance_of_all_the_regions(client, bot):
+    from app import ems
     from app.db import connect
     assert contact(client).status_code == 200
     sender(bot)
     c = connect()
-    assert c.execute("SELECT region_id, active FROM ems_access WHERE tg_id='770001'").fetchone()["region_id"] == 1
-    assert "Скорая" in last(770001) or "Республика" in last(770001) or "ответствен" in last(770001).lower()
+    assert len(ems.user_regions(c, "770001")) == 14 and c.execute("SELECT tg_id FROM ems_senders").fetchone()["tg_id"] == "770001"
     assert not c.execute("SELECT 1 FROM assignments WHERE tg_id='770001'").fetchall() and not c.execute("SELECT 1 FROM region_access WHERE tg_id='770001'").fetchall()   # no access to the facilities
-    assert client.get("/api/ems-contacts").json()["items"]["1"]["linked"] is True
+    assert client.get("/api/ems-senders").json()["items"][0]["linked"] is True
     assert contact(client, phone="12").status_code == 400                                      # a wrong phone is refused
+    client.put("/api/ems-senders", json={"items": []})                                           # the phone is removed: the access goes at once
+    assert ems.user_regions(connect(), "770001") == []
 
 
 def test_a_phone_written_after_the_person_came_links_him_too(client, bot):
+    from app import ems
     from app.db import connect
     sender(bot)                                                                                  # he wrote first: no access yet
-    assert not connect().execute("SELECT 1 FROM ems_access").fetchall()
+    assert not ems.user_regions(connect(), "770001")
     contact(client)
-    assert connect().execute("SELECT region_id FROM ems_access WHERE tg_id='770001'").fetchone()["region_id"] == 1
+    assert len(ems.user_regions(connect(), "770001")) == 14
 
 
 def test_the_bot_asks_seven_questions_with_limits_and_saves_the_report(client, bot):
     from app import ems
-    from app.db import connect, today
+    from app.db import connect
     contact(client)
     sender(bot)
     from app.bot import t
     msg(bot, 770001, t("ru", "m_submit"))
+    from app import ems as _e
+    _d = _e.due_date()
+    assert "Выберите регион" in last(770001) and "0 из 14" in last(770001) and f"<b>{_d[8:10]}.{_d[5:7]}.{_d[:4]}</b>" in last(770001)        # all the regions as buttons, for yesterday
+    cb(bot, 770001, "em:r:1")
     assert "За какой день" in last(770001)
-    d = today().isoformat()
+    d = ems.due_date()                                                                           # the summary is collected for yesterday
     cb(bot, 770001, f"em:d:1:{d}")
     assert "Вопрос 1 из 7" in last(770001) and "Общее число вызовов" in last(770001)
     msg(bot, 770001, "100")
@@ -59,17 +67,18 @@ def test_the_bot_asks_seven_questions_with_limits_and_saves_the_report(client, b
         msg(bot, 770001, a)
     assert "Проверьте цифры" in last(770001) and "<b>40</b>" in last(770001)
     cb(bot, 770001, "em:ok")
-    assert "принята" in last(770001)
+    assert any("принята" in tt for c, tt, m in SENT if c == "770001") and "1 из 14" in last(770001)        # accepted; the list of the regions again, ✅ at this one
     rep = ems.get_report(connect(), 1, d)
     assert rep["values"] == {"ems_calls": 100, "ems_orvi": 40, "ems_orvi_children": 10, "ems_orvi_pregnant": 3, "ems_hosp": 12, "ems_hosp_children": 4, "ems_hosp_pregnant": 1} and rep["version"] == 1
     msg(bot, 770001, t("ru", "m_submit"))                                                       # the second report of the day replaces the first
+    cb(bot, 770001, "em:r:1")
     cb(bot, 770001, f"em:d:1:{d}")
     for i in range(7):
         msg(bot, 770001, f"↩️ Оставить: {[100, 40, 10, 3, 12, 4, 1][i]}" if i != 1 else "50")
     cb(bot, 770001, "em:ok")
-    assert "обновлена" in last(770001) and ems.get_report(connect(), 1, d)["version"] == 2 and ems.get_report(connect(), 1, d)["values"]["ems_orvi"] == 50
+    assert any("обновлена" in tt for c, tt, m in SENT if c == "770001") and ems.get_report(connect(), 1, d)["version"] == 2 and ems.get_report(connect(), 1, d)["values"]["ems_orvi"] == 50
     msg(bot, 770001, t("ru", "m_status"))
-    assert "отправлена" in last(770001)
+    assert "отправлена" in last(770001) and "ещё не отправлена" in last(770001)                  # the status lists the regions: one sent, the others not
 
 
 def test_a_report_with_a_part_bigger_than_the_whole_is_refused(client):
@@ -103,9 +112,9 @@ def test_the_page_shows_the_regions_beside_the_hospitals_and_does_not_mix_them(c
     _rep(1, (t0 - timedelta(days=1)).isoformat(), 100, 20, 2)
     r = client.get(f"/api/ems?d1={(t0 - timedelta(days=1)).isoformat()}&d2={d}").json()
     row = next(x for x in r["rows"] if x["id"] == 1)
-    assert row["values"]["ems_orvi"] == 100 and row["values"]["ems_calls"] == 300 and row["reported_days"] == 2 and row["sent_today"] is True and row["share"] == 33.3
+    assert row["values"]["ems_orvi"] == 100 and row["values"]["ems_calls"] == 300 and row["reported_days"] == 2 and row["sent_due"] is True and row["share"] == 33.3
     assert row["hospital"]["hosp_flu"] == 7                                                     # the hospitals of the region beside, not added
-    assert r["total"]["ems_hosp"] == 7 and r["reported"] == 1 and r["regions"] == 14 and r["sent_today"] == 1
+    assert r["total"]["ems_hosp"] == 7 and r["reported"] == 1 and r["regions"] == 14 and r["sent_due"] == 1 and r["due_date"] == (t0 - timedelta(days=1)).isoformat()
     assert [x for x in r["series"] if x["date"] == d][0]["values"]["ems_orvi"] == 80
     dash = client.get(f"/api/dashboard?date={d}").json()["kpis"]["totals"]
     assert dash.get("hosp") == 10 and "ems_calls" not in dash                                   # the hospital figures are the hospital ones
@@ -127,6 +136,87 @@ def test_the_sender_gets_a_reminder_until_the_report_of_the_day_is_in(client, bo
     contact(client)
     sender(bot)
     res = [r for r in notify.run_due(datetime.fromisoformat(today().isoformat() + "T15:00:00"), force=True, dry=True) if r["kind"] == "ems_remind"]
-    assert res and res[0]["tg_id"] == "770001" and res[0]["status"] == "would_send"
-    _rep(1, today().isoformat(), 10, 5, 1)
+    assert res and res[0]["tg_id"] == "770001" and res[0]["status"] == "would_send" and len(res[0]["regions"]) == 14
+    for rid in range(1, 15):
+        _rep(rid, today().isoformat(), 10, 5, 1)                                                # today's date is not what is due
+    assert [r for r in notify.run_due(datetime.fromisoformat(today().isoformat() + "T15:00:00"), force=True, dry=True) if r["kind"] == "ems_remind"]
+    for rid in range(1, 15):
+        _rep(rid, (today() - timedelta(days=1)).isoformat(), 10, 5, 1)                          # yesterday's: now nobody owes
     assert not [r for r in notify.run_due(datetime.fromisoformat(today().isoformat() + "T15:00:00"), force=True, dry=True) if r["kind"] == "ems_remind"]
+
+
+def test_phones_written_per_region_before_become_the_list_of_senders(client):
+    """The first version took one person per region: those phones become the senders of all the regions, once."""
+    from app.db import connect, init_db, tx
+    with tx() as c:
+        c.execute("INSERT INTO ems_contacts(region_id, fio, phone) VALUES (1, 'Каримов А.', '998901234567'), (2, 'Каримов А.', '998901234567'), (3, 'Саидов Б.', '998931112233')")
+        c.execute("DELETE FROM ems_senders")
+        c.execute("DELETE FROM settings WHERE key='ems_v2'")
+    init_db(); init_db()
+    assert sorted(x["phone"] for x in connect().execute("SELECT phone FROM ems_senders")) == ["998901234567", "998931112233"]
+
+
+def _filled(client, d=None, rows=None):
+    """The template of the site, filled as a person would: the date at the top and the numbers in the rows."""
+    import io
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(client.get("/api/ems/template.xlsx").content))
+    ws = wb.worksheets[0]
+    if d is not None:
+        ws["C2"] = d
+    for row, vals in (rows or {}).items():
+        for j, v in enumerate(vals, 3):
+            ws.cell(row=row, column=j, value=v)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def test_the_template_has_the_date_on_top_and_a_row_per_region(client):
+    import io
+    import openpyxl
+    from app import ems
+    r = client.get("/api/ems/template.xlsx")
+    assert r.status_code == 200 and "skoraya_shablon.xlsx" in r.headers["content-disposition"] or "tez_yordam" in r.headers["content-disposition"]
+    ws = openpyxl.load_workbook(io.BytesIO(r.content)).worksheets[0]
+    assert ws["C2"].value.date().isoformat() == ems.due_date()                                  # yesterday, by default
+    assert [c.value for c in ws[4]][2:9] == ["ems_calls", "ems_orvi", "ems_orvi_children", "ems_orvi_pregnant", "ems_hosp", "ems_hosp_children", "ems_hosp_pregnant"] and ws.row_dimensions[4].hidden
+    assert [ws.cell(row=r, column=2).value for r in range(6, 20)][0] == "Республика Каракалпакстан" and ws.cell(row=19, column=2).value and not ws.cell(row=20, column=2).value
+
+
+def test_the_filled_file_goes_to_the_bot_and_makes_the_reports_of_the_day_in_its_cell(client, bot, monkeypatch):
+    from app import ems, tg
+    from app.db import connect
+    contact(client)
+    sender(bot)
+    due = ems.due_date()
+    data = _filled(client, rows={6: [100, 40, 10, 3, 12, 4, 1], 7: [50, 20, 5, 1, 6, 2, 0], 8: [10, 5, 2, None, None, None, None], 9: [30, 40, 1, 1, 1, 1, 1]})   # 8: half filled, 9: a part bigger than the whole
+    monkeypatch.setattr(tg, "download_file", lambda fid, limit=0: data)
+    bot.handle_update({"message": {"chat": {"id": 770001, "type": "private"}, "from": {"id": 770001, "first_name": "Али"}, "document": {"file_id": "f1", "file_name": "svodka.xlsx", "file_size": len(data)}}})
+    ans = last(770001)
+    assert "принята" in ans and "регионов 2" in ans and f"{due[8:10]}.{due[5:7]}.{due[:4]}" in ans
+    assert "Не принято (2)" in ans and "не заполнено" in ans and "больше" in ans and "Пустые строки" in ans         # the half filled row and the wrong one are told; the empty ones are skipped
+    c = connect()
+    assert ems.get_report(c, 1, due)["values"]["ems_calls"] == 100 and ems.get_report(c, 2, due)["values"]["ems_orvi"] == 20 and ems.get_report(c, 3, due) is None
+    assert client.get("/api/ems").json()["due_date"] == due
+    # the same file again replaces, and a date in the cell is the date of the summary
+    d2 = (ems_date := __import__("datetime").date.fromisoformat(due) - __import__("datetime").timedelta(days=3))
+    data2 = _filled(client, d=d2, rows={6: [9, 3, 1, 0, 1, 0, 0]})
+    monkeypatch.setattr(tg, "download_file", lambda fid, limit=0: data2)
+    bot.handle_update({"message": {"chat": {"id": 770001, "type": "private"}, "from": {"id": 770001, "first_name": "Али"}, "document": {"file_id": "f2", "file_name": "svodka.xlsx", "file_size": len(data2)}}})
+    assert ems.get_report(connect(), 1, d2.isoformat())["values"]["ems_calls"] == 9 and ems.get_report(connect(), 1, due)["version"] == 1
+
+
+def test_a_file_without_a_date_or_from_a_stranger_is_refused(client, bot, monkeypatch):
+    from app import tg
+    contact(client)
+    sender(bot)
+    nodate = _filled(client, d="не знаю", rows={6: [1, 1, 0, 0, 0, 0, 0]})
+    monkeypatch.setattr(tg, "download_file", lambda fid, limit=0: nodate)
+    doc = lambda uid, n: {"message": {"chat": {"id": uid, "type": "private"}, "from": {"id": uid, "first_name": "Али"}, "document": {"file_id": "f", "file_name": "a.xlsx", "file_size": n}}}
+    bot.handle_update(doc(770001, len(nodate)))
+    assert "дата сводки" in last(770001).lower() and "C2" in last(770001)
+    bot.handle_update(doc(880002, len(nodate)))                                                  # somebody who is not the ambulance
+    assert "доступ" in last(880002).lower() or "прав" in last(880002).lower()
+    from app.db import connect
+    assert not connect().execute("SELECT 1 FROM ems_reports").fetchall()

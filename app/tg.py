@@ -63,6 +63,17 @@ def profile_photo(tg_id) -> bytes | None:
         return None
 
 
+def download_file(file_id: str, limit: int = 2_000_000) -> bytes | None:
+    """A file the person sent to the bot (up to `limit` bytes), or None: too big, not found, no connection. The token stays here."""
+    try:
+        f = api("getFile", {"file_id": file_id})
+        with urllib.request.urlopen(f"{API}/file/bot{token()}/{f['file_path']}", timeout=30) as resp:
+            data = resp.read(limit + 1)
+        return data if 0 < len(data) <= limit else None
+    except (TgError, KeyError, ValueError, OSError):
+        return None
+
+
 # While a button under a message is being handled, the answer goes into that very message (it is edited), so that the chat does not fill up with a new message at every press:
 # set_edit_target() is called by the handler of the buttons, the first send() of the answer edits the message, later ones are new messages. A reply keyboard cannot be put by an
 # edit: then the buttons of the old message are removed (nobody can press them twice) and the answer is a new message.

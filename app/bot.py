@@ -113,7 +113,10 @@ T["uz"].update({
 })
 
 T["ru"].update({
-    "ems_role": "Скорая помощь: сводка по региону", "ems_remind": "🚑 <b>Сводка скорой помощи за {date} ещё не отправлена</b>\n\n{items}", "ems_pick": "🚑 <b>Скорая помощь · {region}</b>\n\nЗа какой день отправить сводку?", "ems_today": "Сегодня ({d})", "ems_yday": "Вчера ({d})",
+    "ems_tpl": "📥 Шаблон Excel", "ems_tpl_cap": "Шаблон сводки скорой помощи. Впишите дату (ячейка C2, обычно вчера) и числа по регионам, сохраните и отправьте файл сюда.",
+    "ems_x_ok": "✅ Сводка скорой помощи за <b>{date}</b> принята: регионов {n}{repl}.", "ems_x_repl": " (из них заменены ранее отправленные: {k})", "ems_x_skip": "\n\nПустые строки, пропущены ({n}): {names}",
+    "ems_x_err": "\n\n⚠️ <b>Не принято ({n}):</b>\n{items}\n\nИсправьте эти строки и отправьте файл ещё раз: принятые регионы просто перезапишутся.", "ems_x_wait": "⏳ Читаю файл…",
+    "ems_role": "Скорая помощь: сводка по всем регионам", "ems_regions": "🚑 <b>Скорая помощь</b>\n\nСводка собирается за <b>{date}</b>. Выберите регион: ✅ — за этот день уже отправлено ({n} из {total}). Или отправьте заполненный файл Excel (шаблон — кнопка ниже).", "ems_remind": "🚑 <b>Сводка скорой помощи за {date} ещё не отправлена</b>\n\n{items}", "ems_pick": "🚑 <b>Скорая помощь · {region}</b>\n\nЗа какой день отправить сводку?", "ems_today": "Вчера ({d})", "ems_yday": "Позавчера ({d})",
     "ems_preview": "🚑 <b>{region}</b> · {date}\n\n{lines}\n\nПроверьте цифры и отправьте.", "ems_send": "✅ Отправить", "ems_fix": "✏️ Изменить",
     "ems_saved": "✅ Сводка скорой помощи за {date} принята ({region}). Спасибо!", "ems_replaced": "✅ Сводка скорой помощи за {date} обновлена ({region}). Спасибо!",
     "ems_st_sent": "🚑 <b>{region}</b>: сводка за {date} ✅ отправлена", "ems_st_none": "🚑 <b>{region}</b>: сводка за {date} ❌ ещё не отправлена",
@@ -127,7 +130,10 @@ T["ru"].update({
     "bad_contact": "⚠️ Нужен ваш собственный номер: нажмите кнопку «📱 Отправить мой номер телефона» (контакт другого человека не подходит).",
 })
 T["uz"].update({
-    "ems_role": "Tez yordam: viloyat bo‘yicha hisobot", "ems_remind": "🚑 <b>{date} uchun tez yordam hisoboti hali yuborilmagan</b>\n\n{items}", "ems_pick": "🚑 <b>Tez yordam · {region}</b>\n\nQaysi kun uchun hisobot yuborasiz?", "ems_today": "Bugun ({d})", "ems_yday": "Kecha ({d})",
+    "ems_tpl": "📥 Excel shablon", "ems_tpl_cap": "Tez yordam hisoboti shabloni. Sanani (C2 katak, odatda kecha) va viloyatlar bo‘yicha raqamlarni yozing, saqlang va faylni shu yerga yuboring.",
+    "ems_x_ok": "✅ Tez yordam hisoboti <b>{date}</b> uchun qabul qilindi: {n} ta viloyat{repl}.", "ems_x_repl": " (shundan avval yuborilganlar almashtirildi: {k})", "ems_x_skip": "\n\nBo‘sh qatorlar, o‘tkazib yuborildi ({n}): {names}",
+    "ems_x_err": "\n\n⚠️ <b>Qabul qilinmadi ({n}):</b>\n{items}\n\nShu qatorlarni to‘g‘rilab, faylni yana yuboring: qabul qilingan viloyatlar shunchaki qayta yoziladi.", "ems_x_wait": "⏳ Fayl o‘qilmoqda…",
+    "ems_role": "Tez yordam: barcha viloyatlar bo‘yicha hisobot", "ems_regions": "🚑 <b>Tez yordam</b>\n\nHisobot <b>{date}</b> uchun yig‘iladi. Viloyatni tanlang: ✅ — shu kun uchun yuborilgan ({n} / {total}). Yoki to‘ldirilgan Excel faylni yuboring (shablon — pastdagi tugma).", "ems_remind": "🚑 <b>{date} uchun tez yordam hisoboti hali yuborilmagan</b>\n\n{items}", "ems_pick": "🚑 <b>Tez yordam · {region}</b>\n\nQaysi kun uchun hisobot yuborasiz?", "ems_today": "Kecha ({d})", "ems_yday": "Undan oldingi kun ({d})",
     "ems_preview": "🚑 <b>{region}</b> · {date}\n\n{lines}\n\nRaqamlarni tekshiring va yuboring.", "ems_send": "✅ Yuborish", "ems_fix": "✏️ O‘zgartirish",
     "ems_saved": "✅ Tez yordam hisoboti {date} uchun qabul qilindi ({region}). Rahmat!", "ems_replaced": "✅ Tez yordam hisoboti {date} uchun yangilandi ({region}). Rahmat!",
     "ems_st_sent": "🚑 <b>{region}</b>: {date} uchun hisobot ✅ yuborilgan", "ems_st_none": "🚑 <b>{region}</b>: {date} uchun hisobot ❌ hali yuborilmagan",
@@ -308,11 +314,46 @@ def handle_contact(msg: dict) -> None:
         tg.send(chat["id"], t(lang, "phone_again" if has else "phone_none"), main_kb(lang, has))
 
 
+def handle_document(msg: dict) -> None:
+    """A file from the sender of the ambulance service: the filled Excel form. The date is read from the cell at the top, the regions from the rows."""
+    frm, chat, doc = msg.get("from") or {}, msg.get("chat") or {}, msg.get("document") or {}
+    with tx() as c:
+        user = people.touch(c, frm, all_settings(c)["default_lang"])
+        lang = user["lang"]
+        if not user["active"]:
+            return tg.send(chat["id"], t(lang, "stopped"))
+        has = reports.has_access(c, user["tg_id"])
+        if not ems.user_regions(c, user["tg_id"]):
+            return tg.send(chat["id"], t(lang, "no_access") if not has else t(lang, "pick"), main_kb(lang, has))
+    name = str(doc.get("file_name") or "").lower()
+    if not name.endswith((".xlsx", ".xlsm")) or int(doc.get("file_size") or 0) > 2_000_000:
+        return tg.send(chat["id"], t(lang, "fail", msg=esc(ems.EmsError("Отправьте файл шаблона в формате Excel (.xlsx)." if lang != "uz" else "Excel (.xlsx) shablon faylini yuboring.").message)))
+    tg.send(chat["id"], t(lang, "ems_x_wait"))
+    data = tg.download_file(doc.get("file_id", ""))
+    with tx() as c:
+        user = people.touch(c, frm, all_settings(c)["default_lang"])
+        if data is None:
+            return tg.send(chat["id"], t(lang, "fail", msg="Файл не удалось получить" if lang != "uz" else "Faylni olib bo‘lmadi"), main_kb(lang, True))
+        try:
+            res = ems.import_xlsx(c, data, user["tg_id"], lang)
+        except ems.EmsError as e:
+            return tg.send(chat["id"], t(lang, "fail", msg=esc(e.message)), main_kb(lang, True))
+    d = res["date"]
+    text = t(lang, "ems_x_ok", date=f"{d[8:10]}.{d[5:7]}.{d[:4]}", n=len(res["saved"]), repl=t(lang, "ems_x_repl", k=res["replaced"]) if res["replaced"] else "")
+    if res["skipped"]:
+        text += t(lang, "ems_x_skip", n=len(res["skipped"]), names=esc(", ".join(res["skipped"])))
+    if res["errors"]:
+        text += t(lang, "ems_x_err", n=len(res["errors"]), items="\n".join(f"• {esc(n)}: {esc(m)}" for n, m in res["errors"][:20]))
+    tg.send(chat["id"], text, main_kb(lang, True))
+
+
 def handle_update(u: dict) -> None:
     if u.get("callback_query"):
         return handle_callback(u["callback_query"])
     msg = u.get("message") or {}
     chat = msg.get("chat") or {}
+    if chat.get("type") == "private" and msg.get("document"):
+        return handle_document(msg)
     if chat.get("type") == "private" and msg.get("contact"):
         return handle_contact(msg)
     if chat.get("type") != "private" or not msg.get("text"):
@@ -495,8 +536,8 @@ def show_status(c, user, chat, has) -> None:
     if not reports.user_facilities(c, user["tg_id"]) and not reports.user_regions(c, user["tg_id"]):
         if not ems_regs:
             return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
-        d = today().isoformat()
-        return tg.send(chat, "\n".join(t(lang, "ems_st_sent" if ems.sent_today(c, r["id"], d) else "ems_st_none", region=esc(nm(r, lang)), date=f"{d[8:10]}.{d[5:7]}.{d[:4]}") for r in ems_regs), main_kb(lang, has))
+        d = ems.due_date()
+        return tg.send(chat, "\n".join(t(lang, "ems_st_sent" if ems.sent_for(c, r["id"], d) else "ems_st_none", region=esc(nm(r, lang)), date=f"{d[8:10]}.{d[5:7]}.{d[:4]}") for r in ems_regs), main_kb(lang, has))
     msgs = _chunks(status_blocks(c, user, lang))
     for i, m in enumerate(msgs):
         tg.send(chat, m, main_kb(lang, has) if i == len(msgs) - 1 else None)
@@ -957,13 +998,16 @@ def form_input(c, user, chat, st: dict, text: str, has: bool) -> None:
 
 # ---------------------------------------------------------------- the ambulance service: seven numbers for a region
 def ems_begin(c, user, chat, has) -> None:
+    """The sender of the ambulance service sends for every region: the regions as buttons, ✅ where today's summary is in already."""
     lang = user["lang"]
     regs = ems.user_regions(c, user["tg_id"])
     if not regs:
         return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
-    if len(regs) == 1:
-        return ems_pick_date(c, user, chat, regs[0]["id"])
-    tg.send(chat, t(lang, "pick_region"), ik([[btn(nm(r, lang), f"em:r:{r['id']}")] for r in regs]))
+    d = ems.due_date()
+    sent = {r["region_id"] for r in c.execute("SELECT region_id FROM ems_reports WHERE report_date=?", (d,))}
+    btns = [btn(("✅ " if r["id"] in sent else "▫️ ") + nm(r, lang)[:28], f"em:r:{r['id']}") for r in regs]
+    rows = [btns[i:i + 2] for i in range(0, len(btns), 2)] + [[btn(t(lang, "ems_tpl"), "em:tpl")]]
+    tg.send(chat, t(lang, "ems_regions", date=f"{d[8:10]}.{d[5:7]}.{d[:4]}", n=len(sent & {r["id"] for r in regs}), total=len(regs)), ik(rows))
 
 
 def ems_pick_date(c, user, chat, rid: int) -> None:
@@ -971,7 +1015,7 @@ def ems_pick_date(c, user, chat, rid: int) -> None:
     r = next((x for x in ems.user_regions(c, user["tg_id"]) if x["id"] == rid), None)
     if not r:
         return tg.send(chat, t(lang, "no_access"))
-    d0, d1 = today(), today() - timedelta(days=1)
+    d0, d1 = today() - timedelta(days=1), today() - timedelta(days=2)
     f = lambda d: f"{d.day:02d}.{d.month:02d}"
     tg.send(chat, t(lang, "ems_pick", region=esc(nm(r, lang))), ik([[btn(t(lang, "ems_today", d=f(d0)), f"em:d:{rid}:{d0.isoformat()}")], [btn(t(lang, "ems_yday", d=f(d1)), f"em:d:{rid}:{d1.isoformat()}")]]))
 
@@ -1049,6 +1093,11 @@ def ems_preview(c, user, chat, data: dict) -> None:
 
 def ems_callback(c, user, chat, p: list, has: bool) -> None:
     lang, tid = user["lang"], user["tg_id"]
+    if p[1] == "tpl":
+        if not ems.user_regions(c, tid):
+            return tg.send(chat, t(lang, "no_access"))
+        tg.send_document(chat, ems.template_xlsx(c, lang), "tez_yordam_shablon.xlsx" if lang == "uz" else "skoraya_shablon.xlsx", t(lang, "ems_tpl_cap"))
+        return
     if p[1] == "r" and len(p) > 2 and p[2].isdigit():
         return ems_pick_date(c, user, chat, int(p[2]))
     if p[1] == "d" and len(p) > 3 and p[2].isdigit():
@@ -1074,6 +1123,8 @@ def ems_callback(c, user, chat, p: list, has: bool) -> None:
         set_state(c, tid)
         r = c.execute("SELECT name_ru, name_uz FROM regions WHERE id=?", (data["rid"],)).fetchone()
         tg.send(chat, t(lang, "ems_replaced" if res["replaced"] else "ems_saved", date=data["date"], region=esc(nm(r, lang))), main_kb(lang, has))
+        if len(ems.user_regions(c, tid)) > 1:
+            ems_begin(c, user, chat, has)                                      # the next region
 
 
 NOTE_MAX = 1000

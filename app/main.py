@@ -375,31 +375,46 @@ def api_ems(request: Request, region_id: int | None = None):
         c.close()
 
 
-@app.get("/api/ems-contacts")
-def api_ems_contacts(request: Request):
-    """The senders of the ambulance service (one per region) of the regions the person sees; `linked`: the person with that phone has already written to the bot."""
-    u = me(request)
+@app.get("/api/ems/template.xlsx")
+def api_ems_template(request: Request):
+    """The Excel form of the summary of the ambulance service (the date at the top, a row per region)."""
+    me(request)
+    lang = web_lang(request)
     c = connect()
     try:
-        linked = {r["region_id"] for r in c.execute("SELECT region_id FROM ems_access WHERE active=1")}
-        return {"items": {str(rid): dict(k) | {"linked": rid in linked} for rid, k in ems.contacts_of(c).items() if auth.sees_region(u, rid)}}
+        data = ems.template_xlsx(c, lang)
+    finally:
+        c.close()
+    name = "tez_yordam_shablon.xlsx" if lang == "uz" else "skoraya_shablon.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/ems-senders")
+def api_ems_senders(request: Request):
+    """Who sends the summary of the ambulance service (for all the regions): the section «Доступы»."""
+    need_users(request)
+    c = connect()
+    try:
+        return {"items": ems.senders(c)}
     finally:
         c.close()
 
 
-@app.put("/api/regions/{rid}/ems-contact")
-async def api_ems_contact_put(request: Request, rid: int):
-    """The sender of the ambulance service of a region (full name and phone): the person with that phone, writing to the bot, is recognised as the ambulance of the region."""
+@app.put("/api/ems-senders")
+async def api_ems_senders_put(request: Request):
+    """The list of the senders (full name, phone). The person with such a phone, sending it to the bot, is recognised as the ambulance service."""
+    need_users(request)
     b = await jbody(request)
-    with tx() as c:
-        need_territory(request, rid)
-        if not c.execute("SELECT 1 FROM regions WHERE id=?", (rid,)).fetchone():
-            bad("Регион не найден", 404)
-        phones = editor.phones(b.get("phone"))
-        if str(b.get("phone") or "").strip() and (not phones or not all(editor.phone_ok(x) for x in phones)):
+    if not isinstance(b.get("items"), list):
+        bad("Ожидался список отправителей")
+    items = [x for x in b["items"] if isinstance(x, dict)]
+    for x in items:
+        ph = editor.phones(x.get("phone"))
+        if str(x.get("phone") or "").strip() and (not ph or not all(editor.phone_ok(p) for p in ph)):
             bad("Телефон: 9 цифр или 998XXXXXXXXX")
-        ems.replace_contact(c, rid, str(b.get("fio") or ""), str(b.get("phone") or ""))
-        audit(c, "region.ems_contact", "region", rid, {"phone": bool(phones)})
+    with tx() as c:
+        ems.replace_senders(c, items)
+        audit(c, "ems.senders", "ems", "", {"n": len(items)})
     return {"ok": True}
 
 

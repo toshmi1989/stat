@@ -123,6 +123,10 @@ CREATE TABLE IF NOT EXISTS ems_access (
     id INTEGER PRIMARY KEY, tg_id TEXT NOT NULL REFERENCES tg_users(tg_id), region_id INTEGER NOT NULL REFERENCES regions(id),
     fio TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT '', UNIQUE (tg_id, region_id)
 );
+-- the people who send the ambulance summary for ALL the regions (one person, or a few): the phone is the proof, tg_id is filled when that phone is sent to the bot
+CREATE TABLE IF NOT EXISTS ems_senders (
+    id INTEGER PRIMARY KEY, fio TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', tg_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS ems_reports (
     id INTEGER PRIMARY KEY, region_id INTEGER NOT NULL REFERENCES regions(id), report_date TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
     submitted_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '', UNIQUE (region_id, report_date)
@@ -410,6 +414,7 @@ def init_db() -> None:
         questionnaire_short_v1(c)
         questionnaire_v5(c)
         ems_v1(c)
+        ems_v2(c)
         occupied_unbounded_v4(c)
         if not c.execute("SELECT 1 FROM settings WHERE key='default_lang_uz_v1'").fetchone():     # one time: a database made earlier still has the old default
             c.execute("UPDATE settings SET value='uz' WHERE key='default_lang'")
@@ -543,6 +548,21 @@ def ems_v1(c) -> None:
         if not c.execute("SELECT 1 FROM ems_indicators WHERE code=?", (code,)).fetchone():
             c.execute("INSERT INTO ems_indicators(code, name_ru, name_uz, short_ru, short_uz, sort, parent_code) VALUES (?,?,?,?,?,?,?)", (code, ru, uz, sru, suz, i, parent))
     c.execute("INSERT INTO settings(key, value) VALUES ('ems_v1', ?)", (now(),))
+
+
+def ems_v2(c) -> None:
+    """One time: the ambulance summary is sent by one person for all the regions, not by one person per region. What was written per region (phones) becomes the list of the senders."""
+    if c.execute("SELECT 1 FROM settings WHERE key='ems_v2'").fetchone():
+        return
+    from . import editor
+    seen = {r["phone"] for r in c.execute("SELECT phone FROM ems_senders")}
+    for k in c.execute("SELECT fio, phone FROM ems_contacts ORDER BY id").fetchall():
+        for ph in editor.phones(k["phone"]):
+            if ph not in seen:
+                seen.add(ph)
+                u = c.execute("SELECT tg_id FROM tg_users WHERE phone=? AND active=1", (ph,)).fetchone()
+                c.execute("INSERT INTO ems_senders(fio, phone, tg_id, created_at) VALUES (?,?,?,?)", (k["fio"], ph, u["tg_id"] if u else "", now()))
+    c.execute("INSERT INTO settings(key, value) VALUES ('ems_v2', ?)", (now(),))
 
 
 def questionnaire_v5(c) -> None:

@@ -165,6 +165,7 @@ Object.assign(window.UZ, {
   "Уточнение: выберите другой существующий вопрос": "Qo‘shimcha: boshqa mavjud savolni tanlang",
   "Вопросы не могут быть уточнениями друг друга по кругу": "Savollar bir-birining qo‘shimchasi bo‘la olmaydi (aylana bo‘lib qoladi)",
   "Телефон: 9 цифр или 998XXXXXXXXX": "Telefon: 9 ta raqam yoki 998XXXXXXXXX",
+  "Ожидался список отправителей": "Yuboruvchilar ro‘yxati kutilgan edi",
 });
 window.UZP.push(
   // with a number or a name inside
