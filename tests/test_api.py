@@ -340,7 +340,7 @@ def test_confidential_message_for_the_ministry_from_the_last_bot_question(client
     press(f"sd:{f}:2026-02-09")
     for a in ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6"]:
         say(a)
-    say("⏭ Без сообщения, продолжить")
+    say("✅ Нет сообщения")
     assert "Сообщение для Министерства: нет" in sent[-1][1]
     press("ok")
     assert len(client.get("/api/messages").json()["items"]) == 1
