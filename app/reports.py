@@ -63,7 +63,8 @@ def user_regions(c, tg_id: str) -> list:
 
 
 def has_access(c, tg_id: str) -> bool:
-    return bool(user_facilities(c, tg_id) or user_regions(c, tg_id))
+    from . import ems
+    return bool(user_facilities(c, tg_id) or user_regions(c, tg_id) or ems.user_regions(c, tg_id))
 
 
 def _direct_access(c, tg_id: str, facility_id: int):

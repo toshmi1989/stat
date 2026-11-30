@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, backup, bot, broadcast, coverage, editor, exports, forecast, notify, people, reports, rules, stats, tg, xlsx_import
+from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, forecast, notify, people, reports, rules, stats, tg, xlsx_import
 from .db import all_settings, audit, connect, delete_facilities, delete_reports, init_db, now, now_dt, today, tx
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -363,6 +363,46 @@ async def api_region_contacts_put(request: Request, rid: int):
     return {"ok": True}
 
 
+@app.get("/api/ems")
+def api_ems(request: Request, region_id: int | None = None):
+    """The ambulance service: the sums of the period by region, who has sent, the hospital admissions of the region beside, the course by days, the growth of the calls."""
+    u = me(request)
+    d1, d2 = period(request)
+    c = connect()
+    try:
+        return ems.overview(c, u, d1, d2, region_id)
+    finally:
+        c.close()
+
+
+@app.get("/api/ems-contacts")
+def api_ems_contacts(request: Request):
+    """The senders of the ambulance service (one per region) of the regions the person sees; `linked`: the person with that phone has already written to the bot."""
+    u = me(request)
+    c = connect()
+    try:
+        linked = {r["region_id"] for r in c.execute("SELECT region_id FROM ems_access WHERE active=1")}
+        return {"items": {str(rid): dict(k) | {"linked": rid in linked} for rid, k in ems.contacts_of(c).items() if auth.sees_region(u, rid)}}
+    finally:
+        c.close()
+
+
+@app.put("/api/regions/{rid}/ems-contact")
+async def api_ems_contact_put(request: Request, rid: int):
+    """The sender of the ambulance service of a region (full name and phone): the person with that phone, writing to the bot, is recognised as the ambulance of the region."""
+    b = await jbody(request)
+    with tx() as c:
+        need_territory(request, rid)
+        if not c.execute("SELECT 1 FROM regions WHERE id=?", (rid,)).fetchone():
+            bad("Регион не найден", 404)
+        phones = editor.phones(b.get("phone"))
+        if str(b.get("phone") or "").strip() and (not phones or not all(editor.phone_ok(x) for x in phones)):
+            bad("Телефон: 9 цифр или 998XXXXXXXXX")
+        ems.replace_contact(c, rid, str(b.get("fio") or ""), str(b.get("phone") or ""))
+        audit(c, "region.ems_contact", "region", rid, {"phone": bool(phones)})
+    return {"ok": True}
+
+
 @app.get("/api/territory-summary")
 def api_territory_summary(request: Request):
     """Per region: the facilities, the active ones, how many have a responsible person (full name or phone) and how many of those have a phone: for the list of regions on «Территории»."""
@@ -411,9 +451,9 @@ def api_pulse(request: Request):
     c = connect()
     try:
         r = c.execute("SELECT (SELECT COALESCE(MAX(id),0) FROM report_versions) AS v, (SELECT COUNT(*) FROM reports) AS n, (SELECT COUNT(*) FROM facilities) AS f, "
-                        "(SELECT COALESCE(MAX(id),0) FROM ministry_messages) AS m").fetchone()
+                        "(SELECT COALESCE(MAX(id),0) FROM ministry_messages) AS m, (SELECT COALESCE(MAX(version),0)*1000 + COUNT(*) FROM ems_reports) AS e, (SELECT COALESCE(SUM(version),0) FROM ems_reports) AS ev").fetchone()
         unread = c.execute("SELECT COUNT(*) FROM ministry_messages WHERE read_at='' AND direction='in'").fetchone()[0] if auth.is_super(me(request)) else 0
-        return {"token": f"{r['v']}.{r['n']}.{r['f']}.{r['m']}", "unread": unread, "proposals": proposals_new(c, me(request))}
+        return {"token": f"{r['v']}.{r['n']}.{r['f']}.{r['m']}.{r['e']}.{r['ev']}", "unread": unread, "proposals": proposals_new(c, me(request))}
     finally:
         c.close()
 

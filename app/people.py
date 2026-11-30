@@ -111,6 +111,8 @@ def link_phone(c, tg_id: str, only_facility: int | None = None) -> list[dict]:
         out.append({"facility_id": k["facility_id"], "kind": kind, "name_ru": k["name_ru"], "name_uz": k["name_uz"]})
     if not only_facility:
         out += _link_regions(c, row)
+        from . import ems
+        out += ems.link_phone(c, row)                  # the sender of the ambulance service of a region (no access to the facilities)
     return out
 
 

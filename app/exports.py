@@ -45,7 +45,7 @@ XU = {
     "Календарь сдачи: какая доля учреждений региона сдала отчёт в этот день, %": "Topshirish kalendari: viloyat muassasalarining qancha qismi o‘sha kuni hisobot topshirdi, %",
     "Не сдали отчёт за период": "Davr mobaynida hisobot topshirmaganlar", "Последний отчёт": "Oxirgi hisobot", "Все учреждения сдали отчёт": "Barcha muassasalar hisobot topshirdi",
     "Всего": "Jami", "Учреждений": "Muassasalar", " (расч.)": " (hisoblangan)", "Итоги по регионам: отчёты за период": "Viloyatlar bo‘yicha yakunlar: davr uchun hisobotlar",
-    "Вопросы": "Savollar", "Вопрос": "Savol", "Название в таблицах": "Jadvallardagi nomi", "Формулировка вопроса": "Savol matni", "Уточняет вопрос": "Qaysi savolga qo‘shimcha",
+    "Вопросы": "Savollar", "Скорая помощь": "Tez yordam", "Скорая помощь: вызовы и госпитализации по регионам": "Tez yordam: viloyatlar bo‘yicha chaqiruvlar va yotqizilganlar", "Дней с отчётом": "Hisobotli kunlar", "Доля ОРВИ, %": "ORVI ulushi, %", "Вопрос": "Savol", "Название в таблицах": "Jadvallardagi nomi", "Формулировка вопроса": "Savol matni", "Уточняет вопрос": "Qaysi savolga qo‘shimcha",
     "Вопросы анкеты, по которым построены таблицы": "Jadvallar tuzilgan anketa savollari", "Свободные койки": "Bo‘sh o‘rinlar", "Занятость, %": "Band qilinganlik, %",
 }
 UZ_ORG = "O‘zbekiston Respublikasi Sog‘liqni saqlash vazirligi"
@@ -497,6 +497,20 @@ def xlsx(c, user, d1, d2, region_id=None, district_id=None, facility_id=None, ki
         ws3.cell(row=end, column=4, value=(round(100 * (cur - prev) / prev, 1) if prev else "—"))
     _signatures(ws3, end, len(heads3), lang)
     _print(ws3, r0, len(heads3), lang=lang)
+    # ---- sheet: the ambulance service (a second source: beside the hospitals, never added to them)
+    from . import ems as _ems
+    eo = _ems.overview(c, user, d1, d2, region_id)
+    ws5 = wb.create_sheet(L("Скорая помощь"))
+    eq = [(q["code"], (lat(q["short_uz"] or q["name_uz"]) if lang == "uz" and (q["short_uz"] or q["name_uz"]) else (q["short_ru"] or q["name_ru"]))) for q in eo["questions"]]
+    heads5 = ["№", L("Регион"), L("Дней с отчётом")] + [x for _, x in eq] + [L("Доля ОРВИ, %")]
+    r0 = _sheet_title(ws5, L("Скорая помощь: вызовы и госпитализации по регионам"), period, b["filters"], org, len(heads5), lang)
+    nm5 = lambda x: (lat(x["name_uz"]) if lang == "uz" and x["name_uz"] else x["name"])
+    body5 = [[i, nm5(x), x["reported_days"]] + [x["values"].get(code, 0) if x["reported_days"] else "" for code, _ in eq] + [x["share"] if x["share"] is not None else ""] for i, x in enumerate(eo["rows"], 1)]
+    tc = eo["total"]
+    total5 = ["", L("ИТОГО"), f"{eo['reported']}/{eo['regions']}"] + [tc.get(code, 0) for code, _ in eq] + [round(100 * tc.get("ems_orvi", 0) / tc["ems_calls"], 1) if tc.get("ems_calls") else ""]
+    end = _table(ws5, r0, heads5, body5, total5, [5, 30, 12] + [14] * (len(heads5) - 3), 48)
+    _signatures(ws5, end, len(heads5), lang)
+    _print(ws5, r0, len(heads5), lang=lang)
     # ---- sheet 4: the questions: which wording stands behind the head of a column
     ws4 = wb.create_sheet(L("Вопросы"))
     heads4 = ["№", L("Название в таблицах"), L("Формулировка вопроса"), L("Уточняет вопрос")]

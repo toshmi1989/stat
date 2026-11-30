@@ -271,3 +271,6 @@ details>summary{cursor:pointer}
 .cov{display:flex;align-items:center;gap:10px}.cov .pill{width:58px;text-align:center;flex:none;padding-left:0;padding-right:0}
 .cbar{flex:1;min-width:110px;height:8px;border-radius:4px;background:var(--grey);overflow:hidden}.cbar i{display:block;height:100%;border-radius:4px;background:var(--mut)}
 .cbar i.normal{background:var(--ok)}.cbar i.elevated{background:var(--warn,#e8a21c)}.cbar i.critical{background:var(--bad)}
+
+.emstab th{white-space:normal;vertical-align:bottom;font-size:12px}.emstab td{white-space:nowrap}.emstab tr.off td{color:var(--mut)}
+.emsmini{display:block;color:inherit;text-decoration:none}.emsmini:hover{border-color:var(--pri)}.emsrow{display:flex;gap:28px;flex-wrap:wrap;margin-top:10px}.emsrow div{display:flex;flex-direction:column}.emsrow b{font-size:22px}.emsrow small{font-size:13px;font-weight:600;color:var(--mut)}.emsrow span{font-size:12px;color:var(--mut)}
