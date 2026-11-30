@@ -203,7 +203,7 @@ def t(lang: str, key: str, **kw) -> str:
 T["ru"].update({
     "mr_in": "💬 <b>Ответ Министерства здравоохранения</b>\n\n{text}\n\n<i>На ваше сообщение: «{quote}»</i>", "mr_btn": "↩️ Ответить", "mr_ask": "✍️ Напишите ответ Министерству (до 1000 знаков).\n🔒 Он будет добавлен к вашему диалогу, его увидит только Министерство.", "mr_sent": "✅ Ответ передан в Министерство здравоохранения.",
     "note_q": "📝 <b>{fac}</b> · {date}\n\n<b>Вопрос {i} из {n}</b>  {bar}\n\n💬 <b>Сообщение для Министерства здравоохранения</b> (необязательно)\nЕсть ли у вас проблема, просьба или замечание? Если нет, просто нажмите «Нет сообщения».\n\n🔒 Сообщение конфиденциально: его увидит только Министерство здравоохранения.",
-    "note_yes": "💬 Есть сообщение", "note_no": "✅ Нет сообщения", "note_text_q": "✍️ Напишите сообщение для Министерства одним сообщением (до 1000 знаков).",
+    "note_yes": "💬 Есть сообщение", "note_no": "❌ Нет сообщения", "note_text_q": "✍️ Напишите сообщение для Министерства одним сообщением (до 1000 знаков).",
     "note_skip": "⏭ Без сообщения, продолжить", "note_ph": "Ваше сообщение (до 1000 знаков)", "note_now": "Сейчас записано: «{text}»", "note_long": "⚠️ Сообщение слишком длинное: {now} знаков, допускается до {n}. Сократите его.",
     "pv_note": "\n🔒 💬 Сообщение для Министерства: «{text}»", "pv_nonote": "\n💬 Сообщение для Министерства: нет", "note_btn": "💬 Сообщение для Министерства", "note_sent": "🔒 Ваше сообщение передано в Министерство здравоохранения конфиденциально.",
     "st_title": "📊 <b>Статус отчётности</b>", "st_region": "━━━━━━━━━━━━━━\n🌍 <b>{name}</b>  ·  учреждений: {n}", "st_day": "📅 <b>{date}</b>{rel}\n{bar}  <b>{n}/{total}</b> сдали",
@@ -218,7 +218,7 @@ T["ru"].update({
 T["uz"].update({
     "mr_in": "💬 <b>Sog‘liqni saqlash vazirligining javobi</b>\n\n{text}\n\n<i>Sizning xabaringizga: «{quote}»</i>", "mr_btn": "↩️ Javob berish", "mr_ask": "✍️ Vazirlikka javobingizni yozing (1000 belgigacha).\n🔒 U suhbatingizga qo‘shiladi, uni faqat Vazirlik ko‘radi.", "mr_sent": "✅ Javobingiz Sog‘liqni saqlash vazirligiga yuborildi.",
     "note_q": "📝 <b>{fac}</b> · {date}\n\n<b>{i}-savol / {n}</b>  {bar}\n\n💬 <b>Sog‘liqni saqlash vazirligiga xabar</b> (ixtiyoriy)\nMuammo, iltimos yoki izohingiz bormi? Bo‘lmasa, «Xabar yo‘q» tugmasini bosing.\n\n🔒 Xabar maxfiy: uni faqat Sog‘liqni saqlash vazirligi ko‘radi.",
-    "note_yes": "💬 Xabar bor", "note_no": "✅ Xabar yo‘q", "note_text_q": "✍️ Vazirlik uchun xabarni bitta xabar bilan yozing (1000 belgigacha).",
+    "note_yes": "💬 Xabar bor", "note_no": "❌ Xabar yo‘q", "note_text_q": "✍️ Vazirlik uchun xabarni bitta xabar bilan yozing (1000 belgigacha).",
     "note_skip": "⏭ Xabarsiz davom etish", "note_ph": "Xabaringiz (1000 belgigacha)", "note_now": "Hozir yozilgan: «{text}»", "note_long": "⚠️ Xabar juda uzun: {now} belgi, ruxsat etilgani {n} gacha. Qisqartiring.",
     "pv_note": "\n🔒 💬 Vazirlikka xabar: «{text}»", "pv_nonote": "\n💬 Vazirlikka xabar: yo‘q", "note_btn": "💬 Vazirlikka xabar", "note_sent": "🔒 Xabaringiz Sog‘liqni saqlash vazirligiga maxfiy tarzda yuborildi.",
     "st_title": "📊 <b>Hisobot holati</b>", "st_region": "━━━━━━━━━━━━━━\n🌍 <b>{name}</b>  ·  muassasalar: {n}", "st_day": "📅 <b>{date}</b>{rel}\n{bar}  <b>{n}/{total}</b> topshirgan",
@@ -1156,21 +1156,20 @@ def mreply_input(c, user, chat, st: dict, text: str, has: bool) -> None:
 
 
 def ask_note(c, user, chat, data: dict) -> None:
-    """The last question: is there a message for the Ministry? Two buttons: «there is» asks for the text, «no» goes on by itself (many took the old «skip» for a field to fill in)."""
+    """The last question: is there a message for the Ministry? Two buttons under the question itself: «there is» asks for the text, «no» goes on by itself (many took the old «skip» for
+    a field to fill in). A text typed instead of pressing is understood as well."""
     lang = user["lang"]
     n = len(data["codes"]) + 1
     f = reports.facility_info(c, data["fid"])
     text = t(lang, "note_q", fac=esc(nm(f, lang)), date=data["date"], i=n, n=n, bar="▰" * n)
     if data.get("note"):
         text += "\n\n" + t(lang, "note_now", text=esc(data["note"][:300]))
-    rows = [[{"text": t(lang, "note_yes")}, {"text": t(lang, "note_no")}], [{"text": t(lang, "back")}, {"text": t(lang, "cancel")}]]
-    tg.send(chat, text, {"keyboard": rows, "resize_keyboard": True})
+    tg.send(chat, text, ik([[btn(t(lang, "note_yes"), "nt:y"), btn(t(lang, "note_no"), "nt:n")], [btn(t(lang, "back"), "nt:b"), btn(t(lang, "cancel"), "nt:c")]]))
 
 
 def ask_note_text(c, user, chat, data: dict) -> None:
     lang = user["lang"]
-    rows = [[{"text": t(lang, "back")}, {"text": t(lang, "cancel")}]]
-    tg.send(chat, t(lang, "note_text_q"), {"keyboard": rows, "resize_keyboard": True, "input_field_placeholder": t(lang, "note_ph")})
+    tg.send(chat, t(lang, "note_text_q"), ik([[btn(t(lang, "back"), "nt:b"), btn(t(lang, "cancel"), "nt:c")]]))
 
 
 _NO_PHRASES = {"нет", "нету", "не", "нет сообщений", "нет сообщения", "нету сообщений", "сообщений нет", "нет замечаний", "замечаний нет", "нет проблем", "проблем нет", "нет вопросов", "вопросов нет",
@@ -1185,11 +1184,14 @@ def says_no(text: str) -> bool:
     return x in _NO_PHRASES or x.replace(",", "") in _NO_PHRASES
 
 
-def note_input(c, user, chat, st: dict, text: str) -> None:
-    """The message for the Ministry. First «is there one?» (two buttons: yes asks for the text, no goes on); the text is free (up to 1000 characters). In the change flow the same."""
+_OLD_NO = ("✅ Нет сообщения", "✅ Xabar yo‘q")                       # the first version of the button: it may still be on a screen
+
+
+def note_action(c, user, chat, st: dict, action: str) -> None:
+    """The three things a person does at this step: «there is a message» (asks for the text), «none» (goes on to the check) and «back»."""
     lang, tid, data = user["lang"], user["tg_id"], st["data"]
     typing = st["state"] == "note_text"
-    if text == t(lang, "back"):
+    if action == "back":
         if typing:
             set_state(c, tid, "edit_field" if data.get("note_edit") else "note", data)
             return ask_note(c, user, chat, data)
@@ -1198,16 +1200,30 @@ def note_input(c, user, chat, st: dict, text: str) -> None:
         data["idx"] = len(data["codes"]) - 1
         set_state(c, tid, "form", data)
         return ask(c, user, chat, data)
+    if action == "no":
+        data["note"] = ""
+        data.pop("note_edit", None)
+        set_state(c, tid, "preview", data)
+        return preview(c, user, chat, data)
+    data["note_edit"] = st["state"] == "edit_field"                     # «yes»
+    set_state(c, tid, "note_text", data)
+    ask_note_text(c, user, chat, data)
+
+
+def note_input(c, user, chat, st: dict, text: str) -> None:
+    """The message for the Ministry. First «is there one?» (the buttons under the question, or the same words typed); then the text itself, free (up to 1000 characters).
+    In the change flow the same."""
+    lang, tid, data = user["lang"], user["tg_id"], st["data"]
+    typing = st["state"] == "note_text"
+    if text == t(lang, "back"):
+        return note_action(c, user, chat, st, "back")
     if not typing:
-        if text in (t(lang, "note_no"), t(lang, "note_skip")) or says_no(text):
-            data["note"] = ""
-            data.pop("note_edit", None)
-            set_state(c, tid, "preview", data)
-            return preview(c, user, chat, data)
+        if text in (t(lang, "note_no"), t(lang, "note_skip")) or text in _OLD_NO or says_no(text):
+            return note_action(c, user, chat, st, "no")
         if text == t(lang, "note_yes"):
-            data["note_edit"] = st["state"] == "edit_field"
-            set_state(c, tid, "note_text", data)
-            return ask_note_text(c, user, chat, data)
+            return note_action(c, user, chat, st, "yes")
+        if text.startswith(t(lang, "keep")):                           # a button of the previous question that is still on the screen
+            return ask_note(c, user, chat, data)
     if len(text) > NOTE_MAX:                                           # a text typed at once is the message too
         return tg.send(chat, t(lang, "note_long", n=NOTE_MAX, now=len(text)))
     data["note"] = text
@@ -1289,6 +1305,14 @@ def _callback_body(c, user, lang, has, chat, msg, data) -> None:
         return tg.send(chat, t(lang, "mr_ask"), {"keyboard": [[{"text": t(lang, "cancel")}]], "resize_keyboard": True, "input_field_placeholder": t(lang, "note_ph")})
     if k == "em":
         return ems_callback(c, user, chat, p, has)
+    if k == "nt":                                                         # the buttons under the question about the message for the Ministry
+        st = get_state(c, user["tg_id"])
+        if st["state"] not in ("note", "note_text") and not (st["state"] == "edit_field" and st["data"].get("edit_code") == "__note"):
+            return
+        if p[1] == "c":
+            set_state(c, user["tg_id"])
+            return tg.send(chat, t(lang, "cancelled"), main_kb(lang, has))
+        return note_action(c, user, chat, st, {"y": "yes", "n": "no", "b": "back"}.get(p[1], "back"))
     if k == "sf":
         return pick_facility(c, user, chat, int(p[1]))
     if k == "sx":
