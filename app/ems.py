@@ -191,6 +191,10 @@ def overview(c, user, d1: str, d2: str, region_id=None) -> dict:
     """Everything the page needs: the questions, a row per region (the sums of the period, who has sent, the admissions of the hospitals of the region beside), the total, the
     course by days of the whole country (or the region) and the growth of the calls."""
     from . import stats
+    due = due_date()
+    shifted = d1 >= today().isoformat()                       # the summary is collected for yesterday: a period that is only «today» (or later) shows the day that is due, not an empty page
+    if shifted:
+        d1 = d2 = due
     qs = questions(c)
     codes = [q["code"] for q in qs]
     sfrom = min(d1, (date.fromisoformat(d2) - timedelta(days=13)).isoformat())          # the course and the growth look at least two weeks back, also when the page shows a single day
@@ -198,7 +202,6 @@ def overview(c, user, d1: str, d2: str, region_id=None) -> dict:
     data = {rid: {d: v for d, v in days.items() if d >= d1} for rid, days in wide.items()}
     regs = _regions(c, user, region_id)
     hosp = stats.aggregate(c, user, d1, d2, "region", region_id) if regs else {}
-    due = due_date()
     sent_due = {r["region_id"] for r in c.execute("SELECT region_id FROM ems_reports WHERE report_date=?", (due,))}
     rows, total, by_day = [], defaultdict(int), defaultdict(lambda: defaultdict(int))
     for r in regs:
@@ -220,7 +223,7 @@ def overview(c, user, d1: str, d2: str, region_id=None) -> dict:
     return {"questions": [{"code": q["code"], "name_ru": q["name_ru"], "name_uz": q["name_uz"], "short_ru": q["short_ru"], "short_uz": q["short_uz"], "parent": q["parent_code"]} for q in qs],
             "rows": rows, "total": dict(total), "regions": len(rows), "reported": reported, "due_date": due, "sent_due": sum(1 for r in rows if r["sent_due"]),
             "series": [{"date": d, "values": dict(by_day.get(d, {})), "n": sum(1 for r in regs if d in wide.get(r["id"], {}))} for d in days_list],
-            "growth": {"pct": g, "previous": a, "last": b}, "d1": d1, "d2": d2}
+            "growth": {"pct": g, "previous": a, "last": b}, "d1": d1, "d2": d2, "shifted": shifted}
 
 
 def alerts(c, user, ref: date, lang: str = "ru") -> list[dict]:

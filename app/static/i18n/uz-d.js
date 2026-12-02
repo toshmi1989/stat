@@ -238,4 +238,5 @@ Object.assign(window.UZ, {
   "Будет удалён: {name}": "O‘chiriladi: {name}",
   "Он потеряет все доступы (учреждения, регионы, сводка скорой помощи), заявки и сохранённый номер телефона. Чтобы снова пользоваться ботом, ему придётся зарегистрироваться заново: отправить номер телефона и запросить доступ. Отчёты и сообщения, которые он уже отправил, сохранятся.": "U barcha ruxsatlarini (muassasalar, viloyatlar, tez yordam hisoboti), so‘rovlarini va saqlangan telefon raqamini yo‘qotadi. Botdan yana foydalanish uchun u qaytadan ro‘yxatdan o‘tishi kerak: telefon raqamini yuborib, ruxsat so‘rashi. U yuborgan hisobotlar va xabarlar saqlanib qoladi.",
   "Человек удалён": "Kishi o‘chirildi",
+  "Данные скорой помощи собираются за вчерашний день, поэтому показан этот день.": "Tez yordam ma’lumotlari kechagi kun uchun yig‘iladi, shuning uchun shu kun ko‘rsatilgan.",
 })
