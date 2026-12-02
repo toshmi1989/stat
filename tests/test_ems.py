@@ -298,3 +298,18 @@ def test_deleting_is_limited_to_the_regions_of_the_administrator_and_unlinks_the
     client.post(f"/api/ems-senders/{sid}/link", json={"tg_id": "770023"})
     assert client.delete("/api/tg-users/770023").status_code == 200                           # the super administrator deletes the sender of the ambulance
     assert client.get("/api/ems-senders").json()["items"][0]["linked"] is False and len(client.get("/api/ems-senders").json()["items"]) == 1   # the line of the list stays, unlinked
+
+
+def test_a_period_of_only_today_shows_the_day_that_is_due(client):
+    """The summary is collected for yesterday: «today» in the filter must not give an empty page (it did, until the period was set to 7 days)."""
+    from app.db import today
+    t0 = today()
+    _rep(1, (t0 - timedelta(days=1)).isoformat(), 100, 40, 5)
+    d = t0.isoformat()
+    r = client.get(f"/api/ems?d1={d}&d2={d}").json()
+    assert r["shifted"] is True and r["d1"] == r["d2"] == (t0 - timedelta(days=1)).isoformat()
+    assert r["total"]["ems_calls"] == 100 and r["reported"] == 1 and r["sent_due"] == 1
+    week = client.get(f"/api/ems?d1={(t0 - timedelta(days=6)).isoformat()}&d2={d}").json()
+    assert week["shifted"] is False and week["total"]["ems_calls"] == 100                         # a longer period is as it was
+    old = client.get(f"/api/ems?d1={(t0 - timedelta(days=3)).isoformat()}&d2={(t0 - timedelta(days=3)).isoformat()}").json()
+    assert old["shifted"] is False and old["total"]["ems_calls"] == 0                               # a day in the past is that day

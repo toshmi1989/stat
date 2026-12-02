@@ -176,7 +176,7 @@ async function loadEms(d1, d2, silent) {
   try {
     const r = await api("/api/ems?" + qs({ d1, d2, region_id: F.region_id })); if (!$("#emscard")) return;
     const t = r.total, g = r.growth, share = t.ems_calls ? Math.round(1000 * (t.ems_orvi || 0) / t.ems_calls) / 10 : null;
-    H($("#emscard"), silent).innerHTML = `<a class="card emsmini" href="#/ems"><div class="row"><h3 style="margin:0">🚑 ${T("Скорая помощь")}</h3><span class="muted sm right">${T("Сдали за {d}", { d: (d => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "")(r.due_date) })}: <b>${r.sent_due}/${r.regions}</b></span></div>
+    H($("#emscard"), silent).innerHTML = `<a class="card emsmini" href="#/ems"><div class="row"><h3 style="margin:0">🚑 ${T("Скорая помощь")} <small class="muted">${emsPeriod(r)}</small></h3><span class="muted sm right">${T("Сдали за {d}", { d: (d => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "")(r.due_date) })}: <b>${r.sent_due}/${r.regions}</b></span></div>
       <div class="emsrow"><div><b>${num(t.ems_calls)}</b><span>${T("Вызовов всего")}</span></div><div><b>${num(t.ems_orvi)}${share != null ? ` <small>(${num(share)}%)</small>` : ""}</b><span>${T("ОРВИ и температура")}</span></div>
         <div><b>${num(t.ems_hosp)}</b><span>${T("Госпитализации скорой")}</span></div>${g.pct != null ? `<div><b class="${g.pct >= 30 ? "bad-t" : ""}">${g.pct > 0 ? "+" : ""}${g.pct}%</b><span>${T("ОРВИ: 3 дня к предыдущим")}</span></div>` : ""}</div></a>`;
   } catch (e) { /* the card is optional */ }
@@ -271,7 +271,7 @@ async function loadTable(d1, d2, silent) {
     const cell = (x, c) => c === null ? `<td class="n">${x.share == null ? "—" : `<span class="pill ${tone(x.share)}">${num(x.share)}%</span>`}</td>` : `<td class="n">${x.reported_days ? num(x.values[c]) : "—"}</td>`;
     const sum = c => rows.reduce((a, x) => a + (x.values[c] || 0), 0), calls = sum("ems_calls"), sh = calls ? Math.round(1000 * sum("ems_orvi") / calls) / 10 : null;
     const heads = [T("Регион"), T("За {d}", { d: dueS }), ...cols.map(c => c === null ? T("Доля ОРВИ, %") : qn(c))];
-    H($("#rt"), sl).innerHTML = `<p class="muted sm" style="margin:0 0 8px">${T("Скорая помощь собирается за вчерашний день и не складывается с больничными числами.")}</p>
+    H($("#rt"), sl).innerHTML = `<p class="muted sm" style="margin:0 0 8px">${T("Скорая помощь собирается за вчерашний день и не складывается с больничными числами.")} <b>${emsPeriod(em)}</b></p>
       <table class="sumtab emstab"><tr>${heads.map((h, i) => `<th class="${i > 1 ? "n" : ""}">${esc(h)}</th>`).join("")}</tr>
       ${rows.map(x => `<tr class="${x.reported_days ? "" : "off"}"><td>${esc(rname(x.name))}</td><td>${x.sent_due ? `<span class="pill normal">✅</span>` : `<span class="pill critical">—</span>`}</td>${cols.map(c => cell(x, c)).join("")}</tr>`).join("")}
       <tr class="total"><td>${T("ИТОГО")}</td><td class="n">${rows.filter(x => x.sent_due).length}/${rows.length}</td>${cols.map(c => c === null ? `<td class="n">${sh == null ? "—" : `<span class="pill ${tone(sh)}">${num(sh)}%</span>`}</td>` : `<td class="n">${num(sum(c))}</td>`).join("")}</tr></table>`;
@@ -328,6 +328,7 @@ async function loadBeds(d1, d2, silent) {
 }
 
 // ---------- the ambulance service: the second source, shown beside the hospitals and never added to them
+const emsPeriod = r => { const f = d => d.slice(8, 10) + "." + d.slice(5, 7); return r.d1 === r.d2 ? f(r.d1) : f(r.d1) + " – " + f(r.d2); };
 async function emsView() {
   const nav = NAVID;
   const fb = await filterBar(emsView);
@@ -351,7 +352,8 @@ async function emsView() {
   const total = `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${r.sent_due}/${r.regions}</td><td class="n">${r.reported}/${r.regions}</td>` + ["ems_calls", "ems_orvi"].map(c => `<td class="n">${num(t[c])}</td>`).join("") +
     `<td class="n">${share == null ? "—" : `<span class="pill ${tone(share)}">${num(share)}%</span>`}</td>` + ["ems_orvi_children", "ems_orvi_pregnant", "ems_hosp", "ems_hosp_children", "ems_hosp_pregnant"].map(c => `<td class="n">${num(t[c])}</td>`).join("") + `<td class="n">${num(sumHosp)}</td></tr>`;
   const labels = r.series.map(x => x.date.slice(5)), pts = c => r.series.map(x => x.n ? (x.values[c] || 0) : null);
-  H($("#ems"), false).innerHTML = `<div class="hero"><div><h1>${T("Скорая помощь")}</h1><div class="sub">${T("Сводка собирается за вчерашний день: один человек отправляет её по всем регионам в боте (вручную или файлом Excel). Эти числа не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.")} <a href="/api/ems/template.xlsx">📥 ${T("Шаблон Excel")}</a></div></div></div>
+  H($("#ems"), false).innerHTML = `<div class="hero"><div><h1>${T("Скорая помощь")} <small class="muted">${emsPeriod(r)}</small></h1><div class="sub">${T("Сводка собирается за вчерашний день: один человек отправляет её по всем регионам в боте (вручную или файлом Excel). Эти числа не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.")} <a href="/api/ems/template.xlsx">📥 ${T("Шаблон Excel")}</a></div></div></div>
+    ${r.shifted ? `<p class="muted sm">${T("Данные скорой помощи собираются за вчерашний день, поэтому показан этот день.")}</p>` : ""}
     ${g.pct != null ? (g.pct >= 10 ? `<div class="alert ${g.pct >= 60 ? "critical" : "warning"}">` : `<p class="muted sm">`) + T("Вызовы по ОРВИ и температуре за последние 3 дня: {a} в день против {b} в предыдущие 3 дня ({p}%)", { a: num(g.last), b: num(g.previous), p: (g.pct > 0 ? "+" : "") + g.pct }) + (g.pct >= 10 ? "</div>" : "</p>") : ""}
     <div class="kpis">${tiles.map(([ic, v, l, tn], i) => `<div class="kpi tilt" data-t="${tn}" style="--i:${i}"><div class="ic">${ic}</div><div class="v">${typeof v === "number" || v == null ? num(v) : v}</div><div class="l">${esc(l)}</div></div>`).join("")}</div>
     <div class="grid2"><div class="card"><h3>${T("Динамика вызовов")}</h3>${lineChart(labels, [{ name: qn(Q.ems_orvi || {}, true), points: pts("ems_orvi") }, { name: qn(Q.ems_hosp || {}, true), points: pts("ems_hosp"), dashed: true }])}</div>
