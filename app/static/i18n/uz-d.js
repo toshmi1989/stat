@@ -224,4 +224,13 @@ Object.assign(window.UZ, {
   "Сводку за вчерашний день по всем регионам отправляет этот человек (или несколько), в боте вручную или файлом Excel по шаблону. Бот узнаёт его по номеру телефона, когда он отправит номер кнопкой. К учреждениям доступа это не даёт.": "Kechagi kun uchun barcha viloyatlar hisobotini shu kishi (yoki bir nechta kishi) botda qo‘lda yoki shablon bo‘yicha Excel fayl bilan yuboradi. Bot uni telefon raqami orqali, raqamni tugma bilan yuborganda taniydi. Bu muassasalarga ruxsat bermaydi.",
   "Скорая": "Tez yordam",
   "Скорая помощь собирается за вчерашний день и не складывается с больничными числами.": "Tez yordam hisoboti kechagi kun uchun yig‘iladi va shifoxona raqamlariga qo‘shilmaydi.",
+  "Отвязать": "Bog‘lanishni uzish",
+  "Привязать вручную": "Qo‘lda bog‘lash",
+  "Если человек уже написал боту, но его номер в Telegram другой или он не смог его отправить": "Agar kishi botga allaqachon yozgan bo‘lsa, lekin Telegramdagi raqami boshqa yoki uni yubora olmagan bo‘lsa",
+  "Отвязать человека? Он перестанет получать доступ к сводке скорой.": "Kishini uzasizmi? U tez yordam hisobotiga kira olmaydi.",
+  "Привязать к человеку из бота": "Botdagi kishiga bog‘lash",
+  "Выберите того, кто уже написал боту: он получит доступ к сводке скорой помощи по всем регионам. Номер телефона при этом не проверяется, убедитесь, что это нужный человек.": "Botga allaqachon yozgan kishini tanlang: u barcha viloyatlar bo‘yicha tez yordam hisobotiga kira oladi. Telefon raqami tekshirilmaydi, to‘g‘ri kishi ekaniga ishonch hosil qiling.",
+  "Поиск по имени, @username или ID": "Ism, @username yoki ID bo‘yicha qidiruv",
+  "Привязать": "Bog‘lash",
+  "Выберите человека": "Kishini tanlang",
 })

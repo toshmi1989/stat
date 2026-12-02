@@ -94,6 +94,18 @@ def replace_senders(c, items: list) -> None:
         link_phone(c, u)
 
 
+def link_sender(c, sender_id: int, tg_id: str) -> None:
+    """The administrator links (or, with an empty tg_id, unlinks) a person of the bot to a sender by hand: for a person whose Telegram number is not the one in the list, or who typed it
+    instead of sending it with the button. The person must already have written to the bot."""
+    if not c.execute("SELECT 1 FROM ems_senders WHERE id=?", (sender_id,)).fetchone():
+        raise EmsError("Отправитель не найден", 404)
+    tg_id = str(tg_id or "").strip()
+    if tg_id and not c.execute("SELECT 1 FROM tg_users WHERE tg_id=?", (tg_id,)).fetchone():
+        raise EmsError("Пользователь Telegram не найден: он должен сначала написать боту", 404)
+    c.execute("UPDATE ems_senders SET tg_id=? WHERE id=?", (tg_id, sender_id))
+    audit(c, "ems.link" if tg_id else "ems.unlink", "ems_sender", sender_id, {"tg_id": tg_id})
+
+
 def link_phone(c, row) -> list[dict]:
     """A person whose verified phone is the phone of a sender becomes the sender (for all the regions, and nothing else: no access to the facilities). Returns what is new."""
     if not row or not row["phone"]:

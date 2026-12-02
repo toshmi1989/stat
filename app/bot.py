@@ -113,7 +113,7 @@ T["uz"].update({
 })
 
 T["ru"].update({
-    "ems_tpl": "📥 Шаблон Excel", "ems_tpl_cap": "Шаблон сводки скорой помощи. Впишите дату (ячейка C2, обычно вчера) и числа по регионам, сохраните и отправьте файл сюда.",
+    "phone_typed": "📱 Номер, напечатанный вручную, бот принять не может: Telegram сам должен подтвердить, что это ваш номер. Нажмите кнопку «📱 Отправить мой номер телефона» внизу (если кнопки нет, сначала нажмите /start).", "ems_tpl": "📥 Шаблон Excel", "ems_tpl_cap": "Шаблон сводки скорой помощи. Впишите дату (ячейка C2, обычно вчера) и числа по регионам, сохраните и отправьте файл сюда.",
     "ems_x_ok": "✅ Сводка скорой помощи за <b>{date}</b> принята: регионов {n}{repl}.", "ems_x_repl": " (из них заменены ранее отправленные: {k})", "ems_x_skip": "\n\nПустые строки, пропущены ({n}): {names}",
     "ems_x_err": "\n\n⚠️ <b>Не принято ({n}):</b>\n{items}\n\nИсправьте эти строки и отправьте файл ещё раз: принятые регионы просто перезапишутся.", "ems_x_wait": "⏳ Читаю файл…",
     "ems_role": "Скорая помощь: сводка по всем регионам", "ems_regions": "🚑 <b>Скорая помощь</b>\n\nСводка собирается за <b>{date}</b>. Выберите регион: ✅ — за этот день уже отправлено ({n} из {total}). Или отправьте заполненный файл Excel (шаблон — кнопка ниже).", "ems_remind": "🚑 <b>Сводка скорой помощи за {date} ещё не отправлена</b>\n\n{items}", "ems_pick": "🚑 <b>Скорая помощь · {region}</b>\n\nЗа какой день отправить сводку?", "ems_today": "Вчера ({d})", "ems_yday": "Позавчера ({d})",
@@ -130,7 +130,7 @@ T["ru"].update({
     "bad_contact": "⚠️ Нужен ваш собственный номер: нажмите кнопку «📱 Отправить мой номер телефона» (контакт другого человека не подходит).",
 })
 T["uz"].update({
-    "ems_tpl": "📥 Excel shablon", "ems_tpl_cap": "Tez yordam hisoboti shabloni. Sanani (C2 katak, odatda kecha) va viloyatlar bo‘yicha raqamlarni yozing, saqlang va faylni shu yerga yuboring.",
+    "phone_typed": "📱 Qo‘lda yozilgan raqamni bot qabul qila olmaydi: Telegram raqam sizniki ekanini o‘zi tasdiqlashi kerak. Pastdagi «📱 Telefon raqamimni yuborish» tugmasini bosing (tugma bo‘lmasa, avval /start bosing).", "ems_tpl": "📥 Excel shablon", "ems_tpl_cap": "Tez yordam hisoboti shabloni. Sanani (C2 katak, odatda kecha) va viloyatlar bo‘yicha raqamlarni yozing, saqlang va faylni shu yerga yuboring.",
     "ems_x_ok": "✅ Tez yordam hisoboti <b>{date}</b> uchun qabul qilindi: {n} ta viloyat{repl}.", "ems_x_repl": " (shundan avval yuborilganlar almashtirildi: {k})", "ems_x_skip": "\n\nBo‘sh qatorlar, o‘tkazib yuborildi ({n}): {names}",
     "ems_x_err": "\n\n⚠️ <b>Qabul qilinmadi ({n}):</b>\n{items}\n\nShu qatorlarni to‘g‘rilab, faylni yana yuboring: qabul qilingan viloyatlar shunchaki qayta yoziladi.", "ems_x_wait": "⏳ Fayl o‘qilmoqda…",
     "ems_role": "Tez yordam: barcha viloyatlar bo‘yicha hisobot", "ems_regions": "🚑 <b>Tez yordam</b>\n\nHisobot <b>{date}</b> uchun yig‘iladi. Viloyatni tanlang: ✅ — shu kun uchun yuborilgan ({n} / {total}). Yoki to‘ldirilgan Excel faylni yuboring (shablon — pastdagi tugma).", "ems_remind": "🚑 <b>{date} uchun tez yordam hisoboti hali yuborilmagan</b>\n\n{items}", "ems_pick": "🚑 <b>Tez yordam · {region}</b>\n\nQaysi kun uchun hisobot yuborasiz?", "ems_today": "Kecha ({d})", "ems_yday": "Undan oldingi kun ({d})",
@@ -389,6 +389,8 @@ def handle_update(u: dict) -> None:
             return form_input(c, user, chat["id"], st, text, has)
         if st["state"] in ("pick_district", "pick_facility", "pick_date_text", "pick_region_fac", "suggest_add", "suggest_reason", "dl_date"):
             return pick_text(c, user, chat["id"], st, text, has)
+        if not user["phone"] and re.fullmatch(r"\+?[\d\s\-()]{7,20}", text) and 7 <= len(re.sub(r"\D", "", text)) <= 13:      # a phone typed by hand: it proves nothing, the button does
+            return tg.send(chat["id"], t(lang, "phone_typed"), main_kb(lang, has))
         tg.send(chat["id"], t(lang, "pick"), main_kb(lang, has))
 
 

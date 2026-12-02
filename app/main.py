@@ -400,6 +400,19 @@ def api_ems_senders(request: Request):
         c.close()
 
 
+@app.post("/api/ems-senders/{sid}/link")
+async def api_ems_sender_link(request: Request, sid: int):
+    """By hand: the sender becomes the given person of the bot (empty tg_id: unlinked). For a person whose number in Telegram differs from the one in the list."""
+    need_users(request)
+    b = await jbody(request)
+    with tx() as c:
+        try:
+            ems.link_sender(c, sid, str(b.get("tg_id") or ""))
+        except ems.EmsError as e:
+            bad(e.message, e.status)
+    return {"ok": True}
+
+
 @app.put("/api/ems-senders")
 async def api_ems_senders_put(request: Request):
     """The list of the senders (full name, phone). The person with such a phone, sending it to the bot, is recognised as the ambulance service."""
