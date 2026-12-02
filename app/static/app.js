@@ -542,7 +542,19 @@ async function emsBox() {
   if (!$("#emsbox")) return;
   $("#emsbox").innerHTML = `<div class="card"><div class="row"><h2>🚑 ${T("Скорая помощь: кто отправляет сводку")}</h2><a class="btn right" href="/api/ems/template.xlsx" style="margin-right:8px">📥 ${T("Шаблон Excel")}</a><button class="btn pri" id="ems-ed">${T("Изменить")}</button></div>
     <p class="muted sm">${T("Сводку за вчерашний день по всем регионам отправляет этот человек (или несколько), в боте вручную или файлом Excel по шаблону. Бот узнаёт его по номеру телефона, когда он отправит номер кнопкой. К учреждениям доступа это не даёт.")}</p>
-    ${r.items.length ? `<table><tr><th>${T("Ф.И.Ш.")}</th><th>${T("Телефон")}</th><th>${T("Бот")}</th></tr>${r.items.map(x => `<tr><td><b>${esc(x.fio) || "—"}</b></td><td>${esc(showPhones(x.phone))}</td><td>${x.linked ? "🤖 " + T("подключён") : `<span class="muted">${T("ещё не писал боту")}</span>`}</td></tr>`).join("")}</table>` : `<p class="muted">${T("не указан")}</p>`}</div>`;
+    ${r.items.length ? `<table><tr><th>${T("Ф.И.Ш.")}</th><th>${T("Телефон")}</th><th>${T("Бот")}</th><th></th></tr>${r.items.map(x => `<tr><td><b>${esc(x.fio) || "—"}</b></td><td>${esc(showPhones(x.phone))}</td><td>${x.linked ? "🤖 " + T("подключён") : `<span class="muted">${T("ещё не писал боту")}</span>`}</td><td class="act">${x.linked ? `<button class="btn sm" data-eu="${x.id}">${T("Отвязать")}</button>` : `<button class="btn sm" data-el="${x.id}" title="${esc(T("Если человек уже написал боту, но его номер в Telegram другой или он не смог его отправить"))}">${T("Привязать вручную")}</button>`}</td></tr>`).join("")}</table>` : `<p class="muted">${T("не указан")}</p>`}</div>`;
+  document.querySelectorAll("[data-eu]").forEach(b => b.onclick = async () => { if (!confirm(T("Отвязать человека? Он перестанет получать доступ к сводке скорой."))) return; try { await api(`/api/ems-senders/${b.dataset.eu}/link`, { method: "POST", body: { tg_id: "" } }); toast(T("Сохранено")); emsBox(); } catch (e) { fail(e); } });
+  document.querySelectorAll("[data-el]").forEach(b => b.onclick = async () => {
+    let u; try { u = (await api("/api/tg-users")).items; } catch (e) { return fail(e); }
+    const nmu = x => [tgName(x), x.username ? "@" + x.username : "", "ID " + x.tg_id].filter(Boolean).join(" · ");
+    modal(`<h2>${T("Привязать к человеку из бота")}</h2><p class="muted sm">${T("Выберите того, кто уже написал боту: он получит доступ к сводке скорой помощи по всем регионам. Номер телефона при этом не проверяется, убедитесь, что это нужный человек.")}</p>
+      <input id="el-q" type="search" placeholder="${T("Поиск по имени, @username или ID")}"><select id="el-s" size="8" style="width:100%;margin-top:8px"></select>
+      <div id="el-err" class="err"></div><div class="row mt"><button class="btn pri" id="el-ok">${T("Привязать")}</button><button class="btn right" data-close>${T("Отмена")}</button></div>`);
+    const draw = () => { const q = ($("#el-q").value || "").toLowerCase(); $("#el-s").innerHTML = u.filter(x => nmu(x).toLowerCase().includes(q)).slice(0, 200).map(x => `<option value="${esc(x.tg_id)}">${esc(nmu(x))}</option>`).join(""); };
+    $("#el-q").oninput = draw; draw();
+    $("#el-ok").onclick = async () => { const id = $("#el-s").value; if (!id) { $("#el-err").textContent = T("Выберите человека"); return; }
+      try { await api(`/api/ems-senders/${b.dataset.el}/link`, { method: "POST", body: { tg_id: id } }); closeModal(); toast(T("Сохранено")); emsBox(); } catch (e) { $("#el-err").textContent = e.message; } };
+  });
   $("#ems-ed").onclick = () => {
     const rows = r.items.length ? r.items : [{ fio: "", phone: "" }];
     const line = x => `<div class="row ems-l"><label>${T("Ф.И.Ш.")}<input class="ems-f" value="${esc(x.fio)}"></label><label>${T("Телефон")}<input class="ems-p" value="${esc(showPhones(x.phone))}" inputmode="tel" placeholder="+998 __ ___ __ __"></label></div>`;

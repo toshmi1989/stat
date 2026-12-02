@@ -220,3 +220,30 @@ def test_a_file_without_a_date_or_from_a_stranger_is_refused(client, bot, monkey
     assert "доступ" in last(880002).lower() or "прав" in last(880002).lower()
     from app.db import connect
     assert not connect().execute("SELECT 1 FROM ems_reports").fetchall()
+
+
+def test_a_phone_typed_by_hand_is_not_accepted_and_the_bot_says_what_to_press(client, bot):
+    from app import ems
+    from app.db import connect
+    contact(client, phone="97 660 24 42")
+    msg(bot, 770010, "/start")
+    msg(bot, 770010, "976602442")                                                              # what the sender really did: he typed the number
+    assert "вручную" in last(770010) and "Отправить мой номер" in last(770010)
+    mk = [m for c, t, m in SENT if c == "770010" and m][-1]
+    assert any(x.get("request_contact") for row in mk["keyboard"] for x in row)                # the button that Telegram confirms is on the screen
+    assert ems.user_regions(connect(), "770010") == []                                         # and the typed number gave no access
+
+
+def test_the_administrator_can_link_the_sender_to_a_person_of_the_bot_by_hand(client, bot):
+    from app import ems
+    from app.db import connect
+    contact(client, phone="97 660 24 42")
+    msg(bot, 770011, "/start")                                                                 # he wrote, but never sent a verified number
+    sid = client.get("/api/ems-senders").json()["items"][0]["id"]
+    assert client.post(f"/api/ems-senders/{sid}/link", json={"tg_id": "999"}).status_code == 404            # nobody of that id
+    assert client.post(f"/api/ems-senders/{sid}/link", json={"tg_id": "770011"}).status_code == 200
+    assert len(ems.user_regions(connect(), "770011")) == 14 and client.get("/api/ems-senders").json()["items"][0]["linked"] is True
+    client.put("/api/ems-senders", json={"items": [{"fio": "Алтинбек", "phone": "97 660 24 42"}]})   # saving the list keeps the link
+    assert len(ems.user_regions(connect(), "770011")) == 14
+    assert client.post(f"/api/ems-senders/{sid}/link", json={"tg_id": ""}).status_code == 200
+    assert ems.user_regions(connect(), "770011") == []

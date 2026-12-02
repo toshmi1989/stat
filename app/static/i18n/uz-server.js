@@ -166,6 +166,8 @@ Object.assign(window.UZ, {
   "Вопросы не могут быть уточнениями друг друга по кругу": "Savollar bir-birining qo‘shimchasi bo‘la olmaydi (aylana bo‘lib qoladi)",
   "Телефон: 9 цифр или 998XXXXXXXXX": "Telefon: 9 ta raqam yoki 998XXXXXXXXX",
   "Ожидался список отправителей": "Yuboruvchilar ro‘yxati kutilgan edi",
+  "Отправитель не найден": "Yuboruvchi topilmadi",
+  "Пользователь Telegram не найден: он должен сначала написать боту": "Telegram foydalanuvchisi topilmadi: u avval botga yozishi kerak",
 });
 window.UZP.push(
   // with a number or a name inside
