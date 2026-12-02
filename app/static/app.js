@@ -496,7 +496,7 @@ async function people() {
     const put = (rid, u) => { const g = groups.get(rid); if (!g) return null; if (!g.people.has(u.tg_id)) g.people.set(u.tg_id, { u, regs: [], facs: [] }); return g.people.get(u.tg_id); };
     r.items.forEach(u => { u.regions.forEach(a => { const e = put(a.region_id, u); if (e) e.regs.push(a); }); u.assignments.forEach(a => { const e = put(a.region_id, u); if (e) e.facs.push(a); }); if (!u.regions.length && !u.assignments.length) none.push(u); });
     const active = [...groups.entries()].filter(([, g]) => g.people.size);
-    const acts = u => `${tgLink(u)}<button class="btn sm" data-as="${u.tg_id}">${T("Назначить")}</button><button class="btn sm" data-tog="${u.tg_id}" data-a="${u.active}">${u.active ? T("Отключить") : T("Включить")}</button>`;
+    const acts = u => `${tgLink(u)}<button class="btn sm" data-as="${u.tg_id}">${T("Назначить")}</button><button class="btn sm" data-tog="${u.tg_id}" data-a="${u.active}">${u.active ? T("Отключить") : T("Включить")}</button><button class="btn sm bad" data-deltg="${u.tg_id}" data-n="${esc(tgName(u))}" title="${esc(T("Удалить человека и все его доступы: ему придётся зарегистрироваться в боте заново"))}">${T("Удалить")}</button>`;
     const access = e => e.regs.map(a => `<b>${T("весь регион")}</b>${a.kind === "reserve" ? " " + T("(резерв)") : ""} <a href="#" data-unr="${a.id}">✕</a>`).concat(e.facs.map(a => `${esc(a.facility)} (${a.kind === "reserve" ? T("резерв") : T("основной")}) <a href="#" data-un="${a.id}">✕</a>`)).join("<br>");
     const people_n = new Set(active.flatMap(([, g]) => [...g.people.keys()])).size;
     $("#tgl").innerHTML = `<div class="rgsum">${T("{p} чел. с доступом в {r} регионах · без доступа: {n}", { p: `<b>${people_n}</b>`, r: `<b>${active.length}</b>`, n: `<b>${none.length}</b>` })}</div>
@@ -514,6 +514,9 @@ async function people() {
     document.querySelectorAll("[data-un]").forEach(a => a.onclick = async e => { e.preventDefault(); if (!confirm(T("Снять назначение?"))) return; try { await api("/api/assignments/" + a.dataset.un, { method: "DELETE" }); loadTg(); } catch (x) { fail(x); } });
     document.querySelectorAll("[data-unr]").forEach(a => a.onclick = async e => { e.preventDefault(); if (!confirm(T("Снять доступ к региону?"))) return; try { await api("/api/region-access/" + a.dataset.unr, { method: "DELETE" }); loadTg(); } catch (x) { fail(x); } });
     document.querySelectorAll("[data-tog]").forEach(b => b.onclick = async () => { try { await api("/api/tg-users/" + b.dataset.tog, { method: "PATCH", body: { active: b.dataset.a !== "1" } }); loadTg(); } catch (x) { fail(x); } });
+    document.querySelectorAll("[data-deltg]").forEach(b => b.onclick = () => confirmDlg(T("Удалить человека из системы"),
+      `<p>${T("Будет удалён: {name}", { name: `<b>${esc(b.dataset.n)}</b>` })}</p><p class="muted sm">${T("Он потеряет все доступы (учреждения, регионы, сводка скорой помощи), заявки и сохранённый номер телефона. Чтобы снова пользоваться ботом, ему придётся зарегистрироваться заново: отправить номер телефона и запросить доступ. Отчёты и сообщения, которые он уже отправил, сохранятся.")}</p>`,
+      T("Удалить"), async () => { await api("/api/tg-users/" + b.dataset.deltg, { method: "DELETE" }); closeModal(); toast(T("Человек удалён")); loadTg(); loadPre(); emsBox(); }));
     document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => assignDlg(b.dataset.as, () => { loadTg(); loadPre(); })); } catch (e) { fail(e); } };
   $("#tg-add").onclick = () => assignDlg("", () => { loadTg(); loadPre(); });
   loadReq(); loadPre(); loadTg(); emsBox();

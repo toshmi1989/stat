@@ -247,3 +247,54 @@ def test_the_administrator_can_link_the_sender_to_a_person_of_the_bot_by_hand(cl
     assert len(ems.user_regions(connect(), "770011")) == 14
     assert client.post(f"/api/ems-senders/{sid}/link", json={"tg_id": ""}).status_code == 200
     assert ems.user_regions(connect(), "770011") == []
+
+
+def test_a_deleted_person_loses_everything_and_registers_again(client, bot):
+    """Deleting a person of the bot: no accesses, no phone, no state; what he sent stays; the next message is a first one."""
+    from conftest import make_facility, put_report
+    from app import people
+    from app.db import connect, tx
+    from test_api import mk_staff
+    f = make_facility(1, "Район А", "Больница 1")
+    with tx() as c:
+        people.add_tg_user(c, "770020", "Али")
+        people.assign(c, SU, "770020", f)
+        people.assign_region(c, SU, "770020", 1)
+        c.execute("UPDATE tg_users SET phone='998901112233' WHERE tg_id='770020'")
+    put_report(f, "2026-02-10")
+    assert client.delete("/api/tg-users/770020").status_code == 200
+    c = connect()
+    assert not c.execute("SELECT 1 FROM tg_users WHERE tg_id='770020'").fetchall() and not c.execute("SELECT 1 FROM assignments WHERE tg_id='770020'").fetchall()
+    assert not c.execute("SELECT 1 FROM region_access WHERE tg_id='770020'").fetchall()
+    assert c.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1                      # the reports stay
+    assert any(r["action"] == "tguser.delete" for r in c.execute("SELECT action FROM audit"))
+    SENT.clear()
+    msg(bot, 770020, "/start")                                                                 # the first message again: the phone is asked, no access
+    assert "номер" in last(770020).lower() and c.execute("SELECT phone FROM tg_users WHERE tg_id='770020'").fetchone()["phone"] == ""
+    assert client.delete("/api/tg-users/999999").status_code == 404
+
+
+def test_deleting_is_limited_to_the_regions_of_the_administrator_and_unlinks_the_ambulance(client, bot):
+    from conftest import make_facility
+    from app import people
+    from app.db import connect, tx
+    from test_api import mk_staff
+    fa, fb = make_facility(1, "Район А", "Больница 1"), make_facility(2, "Район Б", "Больница 2")
+    with tx() as c:
+        for t, f in (("770021", fa), ("770022", fb)):
+            people.add_tg_user(c, t, "Тест")
+            people.assign(c, SU, t, f)
+        people.assign(c, SU, "770022", fa, "reserve")                                            # this one works in two regions
+    reg = mk_staff(client, "reg_del", "admin", [1])
+    from app.db import tx as _tx
+    with _tx() as c2:
+        c2.execute("UPDATE staff SET can_manage_users=1 WHERE login='reg_del'")                # the right to manage the people of the bot, in his own region
+    assert reg.delete("/api/tg-users/770022").status_code == 403                             # access outside his region
+    r21 = reg.delete("/api/tg-users/770021")
+    assert r21.status_code == 200, r21.text                                                  # a person whose accesses are all in his region
+    contact(client, phone="97 660 24 42")
+    sid = client.get("/api/ems-senders").json()["items"][0]["id"]
+    msg(bot, 770023, "/start")
+    client.post(f"/api/ems-senders/{sid}/link", json={"tg_id": "770023"})
+    assert client.delete("/api/tg-users/770023").status_code == 200                           # the super administrator deletes the sender of the ambulance
+    assert client.get("/api/ems-senders").json()["items"][0]["linked"] is False and len(client.get("/api/ems-senders").json()["items"]) == 1   # the line of the list stays, unlinked

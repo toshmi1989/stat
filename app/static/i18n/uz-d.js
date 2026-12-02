@@ -233,4 +233,9 @@ Object.assign(window.UZ, {
   "Поиск по имени, @username или ID": "Ism, @username yoki ID bo‘yicha qidiruv",
   "Привязать": "Bog‘lash",
   "Выберите человека": "Kishini tanlang",
+  "Удалить человека и все его доступы: ему придётся зарегистрироваться в боте заново": "Kishini va uning barcha ruxsatlarini o‘chirish: u botda qaytadan ro‘yxatdan o‘tishi kerak bo‘ladi",
+  "Удалить человека из системы": "Kishini tizimdan o‘chirish",
+  "Будет удалён: {name}": "O‘chiriladi: {name}",
+  "Он потеряет все доступы (учреждения, регионы, сводка скорой помощи), заявки и сохранённый номер телефона. Чтобы снова пользоваться ботом, ему придётся зарегистрироваться заново: отправить номер телефона и запросить доступ. Отчёты и сообщения, которые он уже отправил, сохранятся.": "U barcha ruxsatlarini (muassasalar, viloyatlar, tez yordam hisoboti), so‘rovlarini va saqlangan telefon raqamini yo‘qotadi. Botdan yana foydalanish uchun u qaytadan ro‘yxatdan o‘tishi kerak: telefon raqamini yuborib, ruxsat so‘rashi. U yuborgan hisobotlar va xabarlar saqlanib qoladi.",
+  "Человек удалён": "Kishi o‘chirildi",
 })

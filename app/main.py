@@ -1057,6 +1057,15 @@ async def api_tg_user_update(request: Request, tg_id: str):
     return {"ok": True}
 
 
+@app.delete("/api/tg-users/{tg_id}")
+def api_tg_user_delete(request: Request, tg_id: str):
+    """Deletes a person of the bot with all his accesses: he has to register again (what he sent stays)."""
+    u = need_users(request)
+    with tx() as c:
+        res = people.delete_user(c, u, tg_id)
+    return {"ok": True, **res}
+
+
 @app.post("/api/assignments")
 async def api_assign(request: Request):
     u = need_users(request)

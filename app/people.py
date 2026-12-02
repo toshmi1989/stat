@@ -200,6 +200,33 @@ def unassign_region(c, user, access_id: int) -> None:
     audit(c, "region_access.remove", "region", a["region_id"], {"tg_id": a["tg_id"]})
 
 
+def delete_user(c, actor, tg_id: str) -> dict:
+    """Removes a person of the bot: all his accesses, his requests and the state of the dialogue; the person himself goes too, so the next message he writes is a first one (the phone is asked
+    again, access is requested again or comes from the phone lists). What he sent stays: reports, messages to the Ministry, the log. The super administrator may delete anybody; another
+    administrator only a person whose accesses all lie in his regions, and never a sender of the ambulance service (it is for all the regions)."""
+    u = c.execute("SELECT tg_id, first_name, last_name, username FROM tg_users WHERE tg_id=?", (str(tg_id),)).fetchone()
+    if not u:
+        raise PeopleError("Пользователь не найден", 404)
+    tid = u["tg_id"]
+    regions = {r["rid"] for r in c.execute("SELECT d.region_id AS rid FROM assignments a JOIN facilities f ON f.id=a.facility_id JOIN districts d ON d.id=f.district_id WHERE a.tg_id=? AND a.active=1", (tid,))}
+    regions |= {r["region_id"] for r in c.execute("SELECT region_id FROM region_access WHERE tg_id=? AND active=1", (tid,))}
+    ems = bool(c.execute("SELECT 1 FROM ems_senders WHERE tg_id=?", (tid,)).fetchone())
+    if not auth.is_super(actor):
+        if ems:
+            raise PeopleError("Это отправитель сводки скорой помощи: удалить его может только главный администратор", 403)
+        if not regions or any(not auth.sees_region(actor, r) for r in regions):
+            raise PeopleError("У человека есть доступ вне ваших регионов, удалить его может только главный администратор", 403)
+    n = {"assignments": c.execute("DELETE FROM assignments WHERE tg_id=?", (tid,)).rowcount, "regions": c.execute("DELETE FROM region_access WHERE tg_id=?", (tid,)).rowcount}
+    c.execute("DELETE FROM ems_access WHERE tg_id=?", (tid,))
+    c.execute("DELETE FROM access_requests WHERE tg_id=?", (tid,))
+    c.execute("UPDATE ems_senders SET tg_id='' WHERE tg_id=?", (tid,))
+    for table in ("bot_state", "tg_avatars"):
+        c.execute(f"DELETE FROM {table} WHERE tg_id=?", (tid,))
+    c.execute("DELETE FROM tg_users WHERE tg_id=?", (tid,))
+    audit(c, "tguser.delete", "tg_user", tid, {"name": " ".join(x for x in (u["first_name"], u["last_name"]) if x), "username": u["username"] or "", **n})
+    return n
+
+
 def unassign(c, user, assignment_id: int) -> None:
     a = c.execute("SELECT * FROM assignments WHERE id=?", (assignment_id,)).fetchone()
     if not a:
