@@ -170,6 +170,7 @@ Object.assign(window.UZ, {
   "Пользователь Telegram не найден: он должен сначала написать боту": "Telegram foydalanuvchisi topilmadi: u avval botga yozishi kerak",
   "Это отправитель сводки скорой помощи: удалить его может только главный администратор": "Bu tez yordam hisobotini yuboruvchi: uni faqat bosh administrator o‘chira oladi",
   "У человека есть доступ вне ваших регионов, удалить его может только главный администратор": "Kishining sizning viloyatlaringizdan tashqarida ruxsati bor, uni faqat bosh administrator o‘chira oladi",
+  "Формат: xlsx или csv": "Format: xlsx yoki csv",
 });
 window.UZP.push(
   // with a number or a name inside
