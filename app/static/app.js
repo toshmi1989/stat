@@ -1133,7 +1133,7 @@ async function broadcastView() {
 }
 
 // ---------- confidential messages of the facilities for the Ministry: one chat per Telegram profile (the super administrator only)
-const MSG = { sel: null, q: "", only: false, region: "", drafts: {}, keepUnread: null };
+const MSG = { sel: null, q: "", only: false, hidden: false, region: "", drafts: {}, keepUnread: null };
 // a date in Uzbek by hand (browsers without the full locale data print «2026 M11 22»): «25-noyabr, 2026» or «25.11»
 const UZ_MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
 const uzDate = (d, full) => isNaN(d) ? "" : full ? `${d.getDate()}-${UZ_MONTHS[d.getMonth()]}, ${d.getFullYear()}` : String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0");
@@ -1186,7 +1186,7 @@ async function messagesView() {
       html += bubble(m);
     }
     box.innerHTML = `<div class="mc-head"><button class="btn sm mc-back" id="m-back">←</button>${tgAv(person(t))}<div class="mc-who"><b>${esc(t.name || T("Без имени"))}</b><div class="muted sm">${t.username ? "@" + esc(t.username) + " · " : ""}ID ${esc(t.tg_id)}</div></div>
-        <div class="mc-act">${tgLink(person(t))}<button class="btn sm" id="m-unread">${t.unread ? T("Отметить прочитанным") : T("Отметить непрочитанным")}</button></div></div>
+        <div class="mc-act">${tgLink(person(t))}<button class="btn sm" id="m-unread">${t.unread ? T("Отметить прочитанным") : T("Отметить непрочитанным")}</button><button class="btn sm ${MSG.hidden ? "" : "bad"}" id="m-hide">${MSG.hidden ? T("Вернуть") : T("Скрыть")}</button></div></div>
       <div class="mc-places">${t.places.map(p => `<span class="chip-s" title="${esc(p.district)}">${esc(rname(p.region))} — ${esc(p.facility)}</span>`).join("")}</div>
       <div class="mc-body" id="m-body"><div class="thread">${html}</div></div>
       <div class="replybox"><textarea rows="2" maxlength="1000" id="m-ta" placeholder="${T("Ответ получит {who} в Telegram с кнопкой «Ответить». Ctrl+Enter — отправить", { who: esc(t.name || T("учреждение")) })}">${esc(keepDraft)}</textarea><button class="btn pri" id="m-send">${T("Ответить")}</button></div>`;
@@ -1199,6 +1199,7 @@ async function messagesView() {
     $("#m-send").onclick = send;
     ta.onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } };
     $("#m-unread").onclick = () => { MSG.keepUnread = t.unread ? null : t.tg_id; markRead(t, !!t.unread); };
+    $("#m-hide").onclick = async () => { try { await api(`/api/messages/chat/${t.tg_id}/hide`, { method: "POST", body: { hidden: !MSG.hidden } }); toast(MSG.hidden ? T("Возвращено") : T("Скрыто")); MSG.sel = null; await load(true); } catch (e) { fail(e); } };
     $("#m-back").onclick = () => { MSG.sel = null; drawList(); drawChat(); };
   }
   function select(id) {
@@ -1206,20 +1207,42 @@ async function messagesView() {
     const t = cur(); if (t && t.unread) markRead(t, true);
   }
   async function load(scroll) {
-    let r; try { r = await api("/api/messages"); } catch (e) { return fail(e); }
+    let r; try { r = await api("/api/messages?hidden=" + (MSG.hidden ? 1 : 0)); } catch (e) { return fail(e); }
     if (nav !== NAVID) return;
     items = r.items; unreadAll = r.unread; setUnread(unreadAll);
+    const hb = $("#m-hid"); if (hb) hb.textContent = T("Скрытые") + (r.hidden_chats ? ` (${r.hidden_chats})` : "");
     if (MSG.sel && !cur()) MSG.sel = null;
     if (!MSG.sel && window.innerWidth > 820 && items.length) MSG.sel = (shown().find(t => t.unread) || shown()[0] || items[0]).tg_id;
     drawList(); drawChat(scroll);
     const t = cur(); if (t && t.unread && MSG.keepUnread !== t.tg_id && !document.hidden) markRead(t, true);        // the chat is open: what arrived is read
   }
-  view.innerHTML = `<div class="card msgcard-wrap"><div class="row"><h2>${T("Сообщения для Министерства")}</h2><span class="muted sm">${T("🔒 конфиденциально: видны только главному администратору; областные администраторы и просмотр их не видят, в выгрузки они не попадают")}</span></div>
-    <div class="msgs" id="msgs"><div class="ml-col"><div class="ml-head"><input type="search" id="m-q" placeholder="${T("Поиск: имя, учреждение, текст…")}" value="${esc(MSG.q)}"><div class="row" style="gap:6px;flex-wrap:nowrap"><div class="seg" id="m-f"><button data-f="all">${T("Все")}</button><button data-f="unread">${T("Непрочитанные")}</button></div><select id="m-r" style="min-width:0;flex:1"><option value="">${T("Все области")}</option></select></div></div><div class="ml" id="ml"></div></div>
+  view.innerHTML = `<div class="card msgcard-wrap"><div class="row"><h2>${T("Сообщения для Министерства")}</h2><span class="muted sm">${T("🔒 конфиденциально: видны только главному администратору; областные администраторы и просмотр их не видят, в выгрузки они не попадают")}</span>
+      <span class="right" style="display:flex;gap:6px"><button class="btn sm" id="m-clean" title="${esc(T("Скрыть цифры, «нет», «yo‘q» и благодарности. Ничего не удаляется: скрытое можно посмотреть и вернуть."))}">🧹 ${T("Очистить мусор")}</button><button class="btn sm pri" id="m-exp">⬇ ${T("Выгрузка")}</button></span></div>
+    <div class="msgs" id="msgs"><div class="ml-col"><div class="ml-head"><input type="search" id="m-q" placeholder="${T("Поиск: имя, учреждение, текст…")}" value="${esc(MSG.q)}"><div class="row" style="gap:6px;flex-wrap:wrap"><div class="seg" id="m-f"><button data-f="all">${T("Все")}</button><button data-f="unread">${T("Непрочитанные")}</button><button data-f="hidden" id="m-hid">${T("Скрытые")}</button></div><select id="m-r" style="min-width:0;flex:1 1 100%"><option value="">${T("Все области")}</option></select></div></div><div class="ml" id="ml"></div></div>
     <div class="mc" id="mc"></div></div></div>`;
-  const seg = () => view.querySelectorAll("#m-f button").forEach(b => b.classList.toggle("on", (b.dataset.f === "unread") === MSG.only));
+  const seg = () => view.querySelectorAll("#m-f button").forEach(b => b.classList.toggle("on", b.dataset.f === (MSG.hidden ? "hidden" : MSG.only ? "unread" : "all")));
   seg();
-  view.querySelectorAll("#m-f button").forEach(b => b.onclick = () => { MSG.only = b.dataset.f === "unread"; seg(); drawList(); });
+  view.querySelectorAll("#m-f button").forEach(b => b.onclick = async () => { const was = MSG.hidden; MSG.hidden = b.dataset.f === "hidden"; MSG.only = b.dataset.f === "unread"; seg(); if (was !== MSG.hidden) { MSG.sel = null; await load(true); } else drawList(); });
+  $("#m-clean").onclick = async () => {
+    let p; try { p = await api("/api/messages/junk"); } catch (e) { return fail(e); }
+    if (!p.messages) return toast(T("Мусора нет: ни одного пустого сообщения."));
+    confirmDlg(T("Очистить мусор"), `<p>${T("Будет скрыто сообщений: {n} (чатов: {c}) из {t}. Это цифры, набранные по ошибке, «нет», «yo‘q» и слова благодарности.", { n: `<b>${p.messages}</b>`, c: p.chats, t: p.total })}</p>
+      <p class="muted sm">${T("Чаще всего:")} ${p.samples.slice(0, 10).map(([t, n]) => `«${esc(t)}» ×${n}`).join(", ")}</p><p class="muted sm">${T("Ничего не удаляется: скрытые сообщения лежат во вкладке «Скрытые», их можно вернуть.")}</p>`,
+      T("Скрыть"), async () => { await api("/api/messages/clean", { method: "POST" }); closeModal(); toast(T("Скрыто: {n}", { n: p.messages })); await load(true); });
+  };
+  $("#m-exp").onclick = () => {
+    const regs = [...new Map(items.map(t => [String(t.region_id), t.region])).entries()];
+    modal(`<h2>${T("Выгрузка сообщений")}</h2><p class="muted sm">${T("Таблица: строка на сообщение, рядом ответ Министерства; второй лист — диалоги по людям.")}</p>
+      <div class="row"><label>${T("Формат")}<select id="x-f"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option></select></label>
+      <label>${T("Что выгружать")}<select id="x-h"><option value="0">${T("Только настоящие сообщения")}</option><option value="1">${T("Только скрытые")}</option><option value="all">${T("Все, включая скрытые")}</option></select></label></div>
+      <div class="row"><label>${T("С")}<input type="date" id="x-d1"></label><label>${T("По")}<input type="date" id="x-d2"></label></div>
+      <div class="row"><label>${T("Область")}<select id="x-r"><option value="">${T("Все области")}</option>${regs.sort((a, b) => rname(a[1]).localeCompare(rname(b[1]), LANG)).map(([id, n]) => `<option value="${id}" ${id === MSG.region ? "selected" : ""}>${esc(rname(n))}</option>`).join("")}</select></label>
+      <label class="chk"><input type="checkbox" id="x-u" ${MSG.only ? "checked" : ""} style="width:auto"> ${T("Только непрочитанные")}</label></div>
+      <label>${T("Поиск по тексту, имени, учреждению")}<input id="x-q" value="${esc(MSG.q)}"></label>
+      <div class="row mt"><button class="btn pri" id="x-ok">⬇ ${T("Скачать")}</button><button class="btn right" data-close>${T("Отмена")}</button></div>`);
+    $("#x-h").value = MSG.hidden ? "1" : "0";
+    $("#x-ok").onclick = () => { location.href = "/api/messages/export?" + qs({ fmt: $("#x-f").value, hidden: $("#x-h").value, region_id: $("#x-r").value, unread: $("#x-u").checked ? 1 : "", q: $("#x-q").value.trim(), d1: $("#x-d1").value, d2: $("#x-d2").value }); closeModal(); };
+  };
   $("#m-q").oninput = e => { MSG.q = e.target.value; drawList(); };
   $("#m-r").onchange = e => { MSG.region = e.target.value; drawList(); };
   await load(true);

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, forecast, notify, people, reports, rules, stats, tg, xlsx_import
+from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, messages as msgs, forecast, notify, people, reports, rules, stats, tg, xlsx_import
 from .db import all_settings, audit, connect, delete_facilities, delete_reports, init_db, now, now_dt, today, tx
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -272,7 +272,7 @@ def api_me(request: Request):
                 "can_manage_users": bool(u["can_manage_users"]) or auth.is_super(u), "can_manage_territories": auth.can_territories(u), "can_edit_reports": bool(u["can_edit_reports"]) and auth.can_write(u),
                 "today": today().isoformat(), "bot": tg.bot_username() if tg.configured() else "", "bot_configured": tg.configured(),
                 "thresholds": {"elevated": float(st["occ_elevated"]), "critical": float(st["occ_critical"]), "stay_days": stats.stay_days(c)}, "org": st["org_title"],
-                "messages_unread": c.execute("SELECT COUNT(*) FROM ministry_messages WHERE read_at='' AND direction='in'").fetchone()[0] if auth.is_super(u) else 0,
+                "messages_unread": c.execute("SELECT COUNT(*) FROM ministry_messages WHERE read_at='' AND direction='in' AND hidden=0").fetchone()[0] if auth.is_super(u) else 0,
                 "proposals_new": proposals_new(c, u)}
     finally:
         c.close()
@@ -480,7 +480,7 @@ def api_pulse(request: Request):
     try:
         r = c.execute("SELECT (SELECT COALESCE(MAX(id),0) FROM report_versions) AS v, (SELECT COUNT(*) FROM reports) AS n, (SELECT COUNT(*) FROM facilities) AS f, "
                         "(SELECT COALESCE(MAX(id),0) FROM ministry_messages) AS m, (SELECT COALESCE(MAX(version),0)*1000 + COUNT(*) FROM ems_reports) AS e, (SELECT COALESCE(SUM(version),0) FROM ems_reports) AS ev").fetchone()
-        unread = c.execute("SELECT COUNT(*) FROM ministry_messages WHERE read_at='' AND direction='in'").fetchone()[0] if auth.is_super(me(request)) else 0
+        unread = c.execute("SELECT COUNT(*) FROM ministry_messages WHERE read_at='' AND direction='in' AND hidden=0").fetchone()[0] if auth.is_super(me(request)) else 0
         return {"token": f"{r['v']}.{r['n']}.{r['f']}.{r['m']}.{r['e']}.{r['ev']}", "unread": unread, "proposals": proposals_new(c, me(request))}
     finally:
         c.close()
@@ -908,18 +908,22 @@ def api_broadcast_failures(request: Request, bid: int):
 
 
 @app.get("/api/messages")
-def api_messages(request: Request, unread: int = 0):
+def api_messages(request: Request, unread: int = 0, hidden: int = 0):
     """The chats of the people with the Ministry: one chat per Telegram profile, whatever the facility and the report the message was written with. A chat holds the messages
     of the person, the Ministry's answers and the person's replies in the order they came. Only the super administrator sees them (not regional administrators, not viewers).
     A chat is unread while it has a message of the person that nobody has read. `thread_id` is the dialogue of the latest message: the answer goes into it."""
     need_super(request)
     c = connect()
     try:
-        rows = c.execute("""SELECT m.id, m.thread_id, m.direction, m.text, m.created_at, m.read_at, m.error, m.sender, m.tg_id, m.report_date, COALESCE(st.name, st.login, '') AS staff_name,
+        rows = c.execute("""SELECT m.id, m.thread_id, m.direction, m.text, m.created_at, m.read_at, m.error, m.sender, m.tg_id, m.report_date, m.hidden, COALESCE(st.name, st.login, '') AS staff_name,
                                    f.name_ru AS facility, d.name_ru AS district, r.name_ru AS region, r.id AS region_id,
                                    tu.first_name, tu.last_name, tu.username
                             FROM ministry_messages m JOIN facilities f ON f.id=m.facility_id JOIN districts d ON d.id=f.district_id JOIN regions r ON r.id=d.region_id
                             LEFT JOIN staff st ON st.id=m.staff_id LEFT JOIN tg_users tu ON tu.tg_id=m.tg_id ORDER BY m.id""").fetchall()
+        in_hid = {x["tg_id"] for x in rows if x["direction"] == "in" and x["hidden"]}               # the people who have hidden messages
+        in_vis = {x["tg_id"] for x in rows if x["direction"] == "in" and not x["hidden"]}
+        side = in_hid if hidden else in_vis                                                         # the answers of the Ministry follow the chat into the list it is shown in
+        rows = [x for x in rows if (x["direction"] == "in" and bool(x["hidden"]) == bool(hidden)) or (x["direction"] == "out" and x["tg_id"] in side)]
         chats: dict = {}
         for x in rows:
             t = chats.setdefault(x["tg_id"], {"tg_id": x["tg_id"], "messages": [], "unread": 0, "places": []})
@@ -938,9 +942,60 @@ def api_messages(request: Request, unread: int = 0):
                 t["unread"] += 1
         items = [t for t in chats.values() if not (unread and not t["unread"])]
         items.sort(key=lambda t: t["last_at"], reverse=True)
-        return {"items": items[:300], "unread": sum(t["unread"] for t in chats.values())}
+        hidden_total = c.execute("SELECT COUNT(DISTINCT tg_id) FROM ministry_messages WHERE direction='in' AND hidden=1").fetchone()[0]
+        return {"items": items[:300], "unread": c.execute("SELECT COUNT(*) FROM ministry_messages WHERE read_at='' AND direction='in' AND hidden=0").fetchone()[0], "hidden_chats": hidden_total}
     finally:
         c.close()
+
+
+@app.get("/api/messages/junk")
+def api_messages_junk(request: Request):
+    """What «clean the junk» would hide: numbers typed by mistake, «нет», «yo‘q», one word of thanks. Nothing is deleted: hidden messages can be looked at and brought back."""
+    need_super(request)
+    c = connect()
+    try:
+        return msgs.preview(c)
+    finally:
+        c.close()
+
+
+@app.post("/api/messages/clean")
+def api_messages_clean(request: Request):
+    need_super(request)
+    with tx() as c:
+        n = msgs.clean(c)
+    return {"hidden": n}
+
+
+@app.post("/api/messages/chat/{tg_id}/hide")
+async def api_message_hide(request: Request, tg_id: str):
+    """Hides (or, with {hidden: false}, brings back) every message of one person."""
+    need_super(request)
+    b = await jbody(request)
+    with tx() as c:
+        n = msgs.set_hidden(c, tg_id, bool(b.get("hidden", True)))
+    return {"n": n}
+
+
+@app.get("/api/messages/export")
+def api_messages_export(request: Request, fmt: str = "xlsx", unread: int = 0, hidden: str = "0", region_id: int | None = None, q: str = "", d1: str = "", d2: str = ""):
+    """The messages as a table (Excel or CSV): a row per message with the place, the person, the text, and the answer of the Ministry beside it. The same filters as the list."""
+    need_super(request)
+    lang = web_lang(request)
+    if fmt not in ("xlsx", "csv"):
+        bad("Формат: xlsx или csv")
+    c = connect()
+    try:
+        data = msgs.rows(c, region_id, bool(unread), hidden if hidden in ("0", "1", "all") else "0", q, d1, d2, lang)
+        audit(c, "messages.export", "messages", fmt, {"n": len(data)})
+        c.commit()
+    finally:
+        c.close()
+    stamp = today().isoformat()
+    name = ("xabarlar_" if lang == "uz" else "soobscheniya_") + stamp + "." + fmt
+    if fmt == "csv":
+        return Response(msgs.csv_bytes(data, lang), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return Response(msgs.xlsx(data, lang), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/messages/{tid}/read")

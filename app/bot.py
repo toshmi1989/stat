@@ -7,7 +7,7 @@ import re
 from datetime import date, timedelta
 
 from .translit import lat
-from . import ems, people, reports, rules, tg
+from . import ems, messages as msgs, people, reports, rules, tg
 from .db import all_settings, connect, now, now_dt, today, tx
 
 T = {
@@ -1219,6 +1219,8 @@ def note_input(c, user, chat, st: dict, text: str) -> None:
     typing = st["state"] == "note_text"
     if text == t(lang, "back"):
         return note_action(c, user, chat, st, "back")
+    if msgs.is_junk(text) and text not in (t(lang, "note_yes"), t(lang, "note_no")):     # a number typed by mistake, «нет», thanks: nothing to tell the Ministry
+        return note_action(c, user, chat, st, "no")
     if not typing:
         if text in (t(lang, "note_no"), t(lang, "note_skip")) or text in _OLD_NO or says_no(text):
             return note_action(c, user, chat, st, "no")

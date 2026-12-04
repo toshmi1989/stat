@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS ministry_messages (
     tg_id TEXT NOT NULL, sender TEXT NOT NULL DEFAULT '',
     text TEXT NOT NULL, created_at TEXT NOT NULL,
     read_at TEXT NOT NULL DEFAULT '', read_by INTEGER,
-    thread_id INTEGER, direction TEXT NOT NULL DEFAULT 'in', staff_id INTEGER, error TEXT NOT NULL DEFAULT ''
+    thread_id INTEGER, direction TEXT NOT NULL DEFAULT 'in', staff_id INTEGER, error TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0
 );
 -- proposals of the people of the bot to add or to remove a facility; nothing changes until a person with the section «Территории» of that region decides on the site
 CREATE TABLE IF NOT EXISTS facility_proposals (
@@ -390,7 +390,7 @@ def init_db() -> None:
                 c.execute("INSERT INTO rules(kind, expr, message_ru, message_uz, sort, core) VALUES (?,?,?,?,?,1)", (kind, expr, ru, lat(uz), i))
         for k, v in SETTINGS.items():
             c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?,?)", (k, v))
-        for col, ddl in (("thread_id", "INTEGER"), ("direction", "TEXT NOT NULL DEFAULT 'in'"), ("staff_id", "INTEGER"), ("error", "TEXT NOT NULL DEFAULT ''")):     # a database made before the dialogues
+        for col, ddl in (("thread_id", "INTEGER"), ("direction", "TEXT NOT NULL DEFAULT 'in'"), ("staff_id", "INTEGER"), ("error", "TEXT NOT NULL DEFAULT ''"), ("hidden", "INTEGER NOT NULL DEFAULT 0")):     # a database made before the dialogues
             if col not in {r["name"] for r in c.execute("PRAGMA table_info(ministry_messages)")}:
                 c.execute(f"ALTER TABLE ministry_messages ADD COLUMN {col} {ddl}")
         c.execute("UPDATE ministry_messages SET thread_id=id WHERE thread_id IS NULL")
