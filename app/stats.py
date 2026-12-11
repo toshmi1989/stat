@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 
 from . import auth
+from . import db as _db
 from .db import all_settings, today
 
 
@@ -60,24 +61,72 @@ def facility_totals(days: dict, inds) -> dict:
 EST_WINDOW = 7      # days over which the daily discharges are averaged
 
 
-def stay_days(c) -> int:
+def stay_days(c) -> float:
+    """The average stay set in the settings: the starting value, used until the facilities themselves report enough occupied beds (see stay_info)."""
     try:
-        return max(1, min(30, int(float(all_settings(c).get("stay_days", 5)))))
+        return max(1.0, min(30.0, float(all_settings(c).get("stay_days", 5))))
     except (TypeError, ValueError):
-        return 5
+        return 5.0
 
 
-def occupied_by_discharges(days: dict, last: str, stay: int):
-    """The occupied beds of a facility with flu and ARVI, counted from the discharges until the facility reports them itself (the figure of the statistics: the occupied beds are the patients
-    who leave in a day, with flu and ARVI, times the average stay). The discharges are asked for all the patients, so the part with flu is taken as the share of flu among those who came.
-    The discharges are averaged over the last EST_WINDOW days up to `last`. None when the facility reported no discharges or no admissions in them."""
+def flu_discharges_per_day(days: dict, last: str):
+    """The patients with flu and ARVI who leave a facility in a day: the discharges (asked for all the patients) times the share of flu among those who came, averaged over the last
+    EST_WINDOW days up to `last`. None when the facility reported no discharges or no admissions in them."""
     lo = (date.fromisoformat(last) - timedelta(days=EST_WINDOW - 1)).isoformat()
     win = [v for dt, v in days.items() if lo <= dt <= last]
     dis = [v["disch"] for v in win if "disch" in v]
     hosp, flu = sum(v.get("hosp", 0) for v in win), sum(v.get("hosp_flu", 0) for v in win)
     if not dis or not hosp:
         return None
-    return round(sum(dis) / len(dis) * min(1.0, flu / hosp) * stay)
+    return sum(dis) / len(dis) * min(1.0, flu / hosp)
+
+
+def occupied_by_discharges(days: dict, last: str, stay: float):
+    """The occupied beds of a facility with flu and ARVI, counted from the discharges until the facility reports them itself (the figure of the statistics: the occupied beds are the patients
+    who leave in a day, with flu and ARVI, times the average stay). None when the discharges or the admissions are not known."""
+    d = flu_discharges_per_day(days, last)
+    return None if d is None else round(d * stay)
+
+
+CAL_DAYS = 14       # the reports of the occupied beds not older than this calibrate the stay
+CAL_MIN = 3         # facilities needed for it
+_CAL: dict = {}
+
+
+def stay_info(c, d2: str) -> dict:
+    """The average stay to count the occupied beds with: {'days', 'auto', 'n'}. Once at least CAL_MIN facilities (anywhere in the country, whoever looks) have reported their occupied beds in the last
+    CAL_DAYS days up to d2, it is calibrated by them: occupied / patients with flu who leave in a day, summed over those facilities; otherwise it is the value of the settings."""
+    base = stay_days(c)
+    n_rep, upd = c.execute("SELECT COUNT(*), MAX(updated_at) FROM reports").fetchone()
+    last_row = c.execute("SELECT MAX(rowid) FROM report_values").fetchone()[0]                    # any new or corrected report changes one of these
+    key = (_db.DB_PATH, d2, n_rep, upd, last_row, base)
+    if key in _CAL:
+        return _CAL[key]
+    edge = (date.fromisoformat(d2) - timedelta(days=CAL_DAYS - 1)).isoformat()
+    lo = (date.fromisoformat(edge) - timedelta(days=EST_WINDOW - 1)).isoformat()
+    rows = c.execute("""SELECT rep.facility_id AS fid, rep.report_date AS dt, v.code AS code, v.value AS val FROM reports rep JOIN facilities f ON f.id=rep.facility_id
+                        JOIN report_values v ON v.report_id=rep.id WHERE f.active=1 AND rep.report_date BETWEEN ? AND ? AND v.code IN ('beds_occupied','disch','hosp','hosp_flu')""", (lo, d2)).fetchall()
+    per: dict = defaultdict(lambda: defaultdict(dict))
+    for r in rows:
+        per[r["fid"]][r["dt"]][r["code"]] = r["val"]
+    occ_sum = dis_sum = 0.0
+    n = 0
+    for days in per.values():
+        had = [dt for dt, v in days.items() if "beds_occupied" in v and dt >= edge]
+        if not had:
+            continue
+        last = max(had)
+        d = flu_discharges_per_day(days, last)
+        if d and d > 0:
+            occ_sum += days[last]["beds_occupied"]
+            dis_sum += d
+            n += 1
+    auto = n >= CAL_MIN and dis_sum > 0
+    out = {"days": round(max(1.0, min(30.0, occ_sum / dis_sum)), 1) if auto else base, "auto": auto, "n": n if auto else 0}
+    if len(_CAL) > 64:
+        _CAL.clear()
+    _CAL[key] = out
+    return out
 
 
 def derive(t: dict) -> dict:
@@ -103,7 +152,7 @@ def add(total: dict, part: dict, inds) -> None:
 def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, district_id=None, facility_id=None) -> dict:
     """{key: {code: value, 'beds_free', 'occupancy', 'reported'}} grouped by 'all' | 'region' | 'district' | 'facility'."""
     inds = indicators(c)
-    stay = stay_days(c)
+    si = None            # the stay is looked up only when a facility needs an estimate
     ld = load(c, user, (date.fromisoformat(d1) - timedelta(days=EST_WINDOW - 1)).isoformat(), d2, region_id, district_id, facility_id)      # a few days before the period: the discharges are averaged over them
     groups: dict = defaultdict(dict)
     n = defaultdict(int)
@@ -116,12 +165,16 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
         ft = facility_totals(inside, inds)
         add(groups[key], ft, inds)
         n[key] += 1
-        est = occupied_by_discharges({dt: v for dt, v in days.items() if dt <= d2}, max(inside), stay) if "beds_occupied" not in ft and ft.get("beds_flu") else None      # only where the beds for flu and ARVI are known
+        est = None
+        if "beds_occupied" not in ft and ft.get("beds_flu"):
+            si = si or stay_info(c, d2)
+            est = occupied_by_discharges({dt: v for dt, v in days.items() if dt <= d2}, max(inside), si["days"])      # only where the beds for flu and ARVI are known
         if est is not None:                                   # nobody reported the occupied beds of this facility: they are counted from the admissions
             g = groups[key]
             g["beds_occupied"] = g.get("beds_occupied", 0) + est
             g["occ_est_n"] = g.get("occ_est_n", 0) + 1
             g["occ_est"] = g.get("occ_est", 0) + est
+            g["stay_used"], g["stay_auto"], g["stay_n"] = si["days"], si["auto"], si["n"]
     for k, t in groups.items():
         derive(t)
         t["reported"] = n[k]
@@ -238,7 +291,7 @@ def bed_balance(c, user, d1: str, d2: str, level: str = "region", parent_id=None
             f = c.execute("SELECT f.name_ru, d.name_ru AS district, r.name_ru AS region FROM facilities f JOIN districts d ON d.id=f.district_id JOIN regions r ON r.id=d.region_id WHERE f.id=?", (fid,)).fetchone()
             hot.append({"facility_id": fid, "name": f["name_ru"], "district": f["district"], "region": f["region"], "occupancy": t["occupancy"], "free": t["beds_free"], "beds_flu": t.get("beds_flu", 0)})
     hot.sort(key=lambda x: -x["occupancy"])
-    return {"estimated": any(r["values"].get("occ_estimated") for r in table["rows"]), "stay_days": stay_days(c), "rows": rows, "hot": hot[:50], "thresholds": {"elevated": float(st["occ_elevated"]), "critical": float(st["occ_critical"]), "facility": thr}, "d1": d1, "d2": d2}
+    return {"estimated": any(r["values"].get("occ_estimated") for r in table["rows"]), "stay": stay_info(c, d2), "rows": rows, "hot": hot[:50], "thresholds": {"elevated": float(st["occ_elevated"]), "critical": float(st["occ_critical"]), "facility": thr}, "d1": d1, "d2": d2}
 
 
 def hosp_disch(c, user, d1: str, d2: str, region_id=None, district_id=None, facility_id=None) -> dict:

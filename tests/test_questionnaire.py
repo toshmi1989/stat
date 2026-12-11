@@ -261,3 +261,23 @@ def test_the_occupied_beds_question_is_asked_again_as_the_last_one_without_a_lim
     put_report(f, "2026-02-10", beds_flu=40, beds_occupied=95, hosp=100, hosp_flu=60)                          # a real figure above the beds is accepted
     t = __import__("app.stats", fromlist=["x"]).aggregate(connect(), {"id": 1, "role": "super_admin", "regions": None}, "2026-02-10", "2026-02-10", "all")["all"]
     assert t["beds_occupied"] == 95 and not t["occ_estimated"] and t["beds_free"] == 0                          # reported, so no estimate
+
+
+def test_the_stay_is_calibrated_by_the_facilities_that_report_the_occupied_beds(client):
+    from conftest import make_facility, put_report
+    days = ("2026-02-04", "2026-02-05", "2026-02-06", "2026-02-07", "2026-02-08", "2026-02-09", "2026-02-10")
+    fs = [make_facility(1, "Район А", f"Больница {i}") for i in range(1, 5)]
+    for f in fs:
+        for d in days:
+            put_report(f, d, hosp=20, hosp_flu=5, disch=12, beds_flu=40, beds_occupied=9)                      # 12 a day x 0.25 with flu = 3 leave a day; 9 lie: the stay is 3 days
+    _drop_occupied(fs[2], *days); _drop_occupied(fs[3], *days)                                                  # only two facilities report the occupied beds
+    one = _agg("facility")[fs[3]]
+    assert one["occ_est"] == 15 and one["stay_used"] == 5.0 and one["stay_auto"] is False                         # too few: the stay of the settings (5 days)
+    for d in days:
+        put_report(fs[2], d, hosp=20, hosp_flu=5, disch=12, beds_flu=40, beds_occupied=9)                      # the third one starts to report
+    one = _agg("facility")[fs[3]]
+    assert one["stay_used"] == 3.0 and one["stay_auto"] is True and one["stay_n"] == 3 and one["occ_est"] == 9      # the stay is calibrated by them: 27 lying / 9 leaving a day = 3 days
+    t = _agg()["all"]
+    assert t["beds_occupied"] == 4 * 9 and t["occ_rep"] == 27 and t["occ_est"] == 9                             # the others are never touched
+    client.put("/api/settings", json={"stay_days": "10"})
+    assert _agg("facility")[fs[3]]["occ_est"] == 9                                                              # the setting is only the starting value
