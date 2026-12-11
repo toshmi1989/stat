@@ -57,27 +57,22 @@ def series_of(tot: dict, code: str) -> dict:
 
 
 def overview(c, user, ref: str | None = None, region_id=None, district_id=None, facility_id=None) -> dict:
-    """Forecast of visits, severe, extreme, hospitalisations, discharges and of the bed load for 3 and 7 days."""
+    """Forecast of visits, hospitalisations, the patients in hospital, severe, extreme, discharges and of the bed load for 3 and 7 days."""
     ref_d = date.fromisoformat(ref) if ref else today()
     tot = stats.daily_totals(c, user, (ref_d - timedelta(days=WINDOW + 3)).isoformat(), ref_d.isoformat(), region_id, district_id, facility_id)
     out = {"ref": ref_d.isoformat(), "metrics": {}, "beds": None}
     active = {r["code"] for r in c.execute("SELECT code FROM indicators WHERE active=1")}
-    for code in ("visits", "visits_flu", "hosp", "hosp_flu", "disch", "severe", "extreme"):      # the figures of the questionnaire that have a daily course (the ones switched off are not forecast)
+    for code in ("visits", "visits_flu", "visits_flu_inp", "beds_occupied", "disch", "severe", "extreme"):      # the figures of the questionnaire that have a daily course (the ones switched off are not forecast)
         if code in active:
             out["metrics"][code] = project(series_of(tot, code), ref_d)
-    if tot and "hosp" in out["metrics"] and "disch" in out["metrics"] and "beds_occupied" in tot[max(tot)]:      # the bed load needs the occupied beds of the last day: without that question there is no such forecast
+    occ = out["metrics"].get("beds_occupied")
+    if tot and occ and occ.get("ok"):                                          # the bed load: the patients who are in hospital are a stock, so its own trend is the forecast
         lastd = max(tot)
-        t = tot[lastd]
-        occ0, flu = t.get("beds_occupied", 0), t.get("beds_flu", 0)
-        h, dis = out["metrics"]["hosp"], out["metrics"]["disch"]
-        if h.get("ok") and dis.get("ok") and flu:
-            run, days = occ0, []
-            for i in range(7):
-                run = max(run + h["days"][i]["value"] - dis["days"][i]["value"], 0)
-                days.append({"date": h["days"][i]["date"], "occupied": round(run, 1), "free": round(flu - run, 1), "occupancy": round(100 * run / flu, 1), "deficit": round(max(run - flu, 0), 1)})
-            lvl = min((h, dis), key=lambda m: {"low": 0, "medium": 1, "high": 2}[m["reliability"]])
-            out["beds"] = {"current_date": lastd, "occupied": occ0, "beds_flu": flu, "days": days, "reliability": lvl["reliability"], "reliability_text": lvl["reliability_text"],
-                           "method": "Занятые койки сегодня + прогноз госпитализаций − прогноз выписок за каждый следующий день"}
+        flu = tot[lastd].get("beds_flu", 0)
+        if flu and "beds_occupied" in tot[lastd]:
+            days = [{"date": d["date"], "occupied": d["value"], "free": round(flu - d["value"], 1), "occupancy": round(100 * d["value"] / flu, 1), "deficit": round(max(d["value"] - flu, 0), 1)} for d in occ["days"][:7]]
+            out["beds"] = {"current_date": lastd, "occupied": tot[lastd]["beds_occupied"], "beds_flu": flu, "days": days, "reliability": occ["reliability"], "reliability_text": occ["reliability_text"],
+                           "method": "Тенденция числа больных, находящихся в стационаре, за последние дни"}
     return out
 
 
@@ -120,7 +115,7 @@ def alerts(c, user, ref: str | None = None, lang: str = "ru") -> list[dict]:
         if not tot:
             continue
         for code, label, label_uz, key, mode, absmin in (("visits", "обращений", "murojaatlar", "growth_warn_pct", "sum", 0), ("severe", "тяжёлых пациентов", "og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 1),
-                                                         ("extreme", "крайне тяжёлых пациентов", "o‘ta og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 2), ("hosp", "госпитализаций", "yotqizilganlar", "hosp_growth_pct", "sum", 0)):
+                                                         ("extreme", "крайне тяжёлых пациентов", "o‘ta og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 2), ("visits_flu_inp", "госпитализаций", "yotqizilganlar", "hosp_growth_pct", "sum", 0)):
             g, a, b = _growth(tot, code, ref_d, mode)
             if g is None or abs(b - a) < absmin:
                 continue

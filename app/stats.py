@@ -138,7 +138,7 @@ def derive(t: dict) -> dict:
         t["beds_free"], t["occupancy"] = None, None
         return t
     occ = t["beds_occupied"]
-    t["beds_free"] = max(flu - occ, 0)
+    t["beds_free"] = t["beds_vacant"] if "beds_vacant" in t else max(flu - occ, 0)       # the free beds the facilities reported (question «free beds»), else the beds for flu minus the patients
     t["occupancy"] = round(100 * occ / flu, 1) if flu else None
     return t
 
@@ -304,7 +304,7 @@ def hosp_disch(c, user, d1: str, d2: str, region_id=None, district_id=None, faci
             rows.append({"date": d, "hosp": None, "disch": None, "diff": None, "occupied": None, "occ_change": None, "occupancy": None})
             continue
         occ = t.get("beds_occupied")
-        rows.append({"date": d, "hosp": t.get("hosp"), "disch": t.get("disch"), "diff": (t.get("hosp", 0) - t.get("disch", 0)), "occupied": occ,
+        rows.append({"date": d, "hosp": t.get("visits_flu_inp"), "disch": t.get("disch"), "diff": (t.get("visits_flu_inp", 0) - t.get("disch", 0)), "occupied": occ,
                      "occ_change": None if prev_occ is None or occ is None else occ - prev_occ, "occupancy": t.get("occupancy")})
         prev_occ = occ if occ is not None else prev_occ
     return {"rows": rows}

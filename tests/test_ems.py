@@ -107,7 +107,7 @@ def test_the_page_shows_the_regions_beside_the_hospitals_and_does_not_mix_them(c
     f = make_facility(1, "Район А", "Больница 1")
     t0 = today()
     d = t0.isoformat()
-    put_report(f, d, hosp_flu=7, visits_flu=9)
+    put_report(f, d, visits_flu_inp=7, visits_flu_amb=2, visits_flu=9)
     _rep(1, d, 200, 80, 5)
     _rep(1, (t0 - timedelta(days=1)).isoformat(), 100, 20, 2)
     r = client.get(f"/api/ems?d1={(t0 - timedelta(days=1)).isoformat()}&d2={d}").json()
@@ -117,7 +117,7 @@ def test_the_page_shows_the_regions_beside_the_hospitals_and_does_not_mix_them(c
     assert r["total"]["ems_hosp"] == 7 and r["reported"] == 1 and r["regions"] == 14 and r["sent_due"] == 1 and r["due_date"] == (t0 - timedelta(days=1)).isoformat()
     assert [x for x in r["series"] if x["date"] == d][0]["values"]["ems_orvi"] == 80
     dash = client.get(f"/api/dashboard?date={d}").json()["kpis"]["totals"]
-    assert dash.get("hosp") == 10 and "ems_calls" not in dash                                   # the hospital figures are the hospital ones
+    assert dash.get("visits") == 50 and "ems_calls" not in dash                                   # the hospital figures are the hospital ones
 
 
 def test_growing_calls_raise_an_alert_before_the_admissions(client):

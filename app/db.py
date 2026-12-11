@@ -417,6 +417,7 @@ def init_db() -> None:
         ems_v2(c)
         occupied_unbounded_v4(c)
         occupied_back_v1(c)
+        questionnaire_v7(c)
         if not c.execute("SELECT 1 FROM settings WHERE key='default_lang_uz_v1'").fetchone():     # one time: a database made earlier still has the old default
             c.execute("UPDATE settings SET value='uz' WHERE key='default_lang'")
             c.execute("INSERT INTO settings(key, value) VALUES ('default_lang_uz_v1', ?)", (now(),))
@@ -480,6 +481,74 @@ def occupied_back_v1(c) -> None:
         last = c.execute("SELECT COALESCE(MAX(sort), 0) FROM indicators WHERE sort < 900 AND code != 'beds_occupied'").fetchone()[0]
         c.execute("UPDATE indicators SET active=1, required=1, parent_code='', sort=? WHERE code='beds_occupied'", (last + 1,))
     c.execute("INSERT INTO settings(key, value) VALUES ('occupied_back_v1', ?)", (now(),))
+
+
+# The questionnaire of the Ministry, version 7 (22 questions in four groups): the beds; the visits of the report day; the patients who are in hospital now (a stock,
+# not a flow) with the severity blocks; the discharged and the free beds. code: (group, parent, agg, Russian, Uzbek (Cyrillic), short Russian, short Uzbek, hint Russian)
+Q7 = [
+    ("beds_total", "beds", "", "last", "Всего коек", "Жами ўринлар сони", "Коек всего", "Jami o‘rin", "Сколько всего коек в учреждении."),
+    ("beds_icu", "beds", "beds_total", "last", "Из них реанимационных коек", "Шундан реанимацион ўринлар", "Реанимационные", "Reanimatsiya", "Из общего числа коек — реанимационные."),
+    ("beds_flu", "beds", "beds_total", "last", "Коек, выделенных для больных гриппом и ОРВИ", "Грипп ва ОРВИ учун ажратилган ўринлар сони", "Для гриппа и ОРВИ", "Gripp va ORVI uchun", "Из общего числа коек — те, что отведены больным гриппом и ОРВИ."),
+    ("beds_children", "beds", "beds_flu", "last", "Из них коек для детей", "Шундан болалар учун ажратилган ўринлар", "Коек для детей", "Bolalar uchun o‘rin", "Из коек, отведённых больным гриппом и ОРВИ, — те, что предназначены для детей."),
+    ("visits", "visits", "", "sum", "Всего обращений за отчётный день", "Ҳисобот кунидаги жами мурожаатлар сони", "Обращения", "Murojaatlar", "Сколько всего человек обратились за отчётный день."),
+    ("visits_flu", "visits", "visits", "sum", "Из них обращений с гриппом и ОРВИ", "Шундан грипп ва ОРВИ билан мурожаатлар сони", "Обращения: грипп и ОРВИ", "Murojaat: gripp va ORVI", "Из всех обращений — обращения больных гриппом и ОРВИ."),
+    ("visits_flu_amb", "visits", "visits_flu", "sum", "Из них амбулаторно", "Шундан амбулатор", "Амбулаторно", "Ambulatoriya", "Больные гриппом и ОРВИ, оставленные на амбулаторное лечение."),
+    ("visits_flu_inp", "visits", "visits_flu", "sum", "Из них стационарно (госпитализированы)", "Шундан стационар", "Госпитализированы", "Yotqizilgan", "Больные гриппом и ОРВИ, госпитализированные за отчётный день."),
+    ("visits_inp_pregnant", "visits", "visits_flu_inp", "sum", "Из госпитализированных — беременные женщины", "Шундан ҳомиладор аёллар", "Госпит.: беременные", "Yotqizilgan: homiladorlar", "Из госпитализированных за отчётный день — беременные женщины."),
+    ("visits_inp_children", "visits", "visits_flu_inp", "sum", "Из госпитализированных — дети", "Шундан болалар", "Госпит.: дети", "Yotqizilgan: bolalar", "Из госпитализированных за отчётный день — дети."),
+    ("beds_occupied", "inpatients", "", "last", "Сейчас в стационаре с гриппом и ОРВИ — всего больных", "Стационарда ҳозир грипп ва ОРВИ билан даволанаётган жами беморлар сони", "В стационаре", "Statsionarda", "Сколько больных гриппом и ОРВИ лежат в стационаре на конец отчётного дня (все, не только поступившие сегодня)."),
+    ("extreme", "inpatients", "beds_occupied", "last", "Из них в крайне тяжёлом состоянии", "Шундан ўта оғир", "Крайне тяжёлые", "O‘ta og‘ir", "Из лежащих в стационаре — в крайне тяжёлом состоянии."),
+    ("extreme_pregnant", "inpatients", "extreme", "last", "Из них беременные женщины", "Шундан ҳомиладор аёллар", "Крайне тяжёлые: беременные", "O‘ta og‘ir: homiladorlar", "Из крайне тяжёлых — беременные женщины."),
+    ("extreme_children", "inpatients", "extreme", "last", "Из них дети", "Шундан болалар", "Крайне тяжёлые: дети", "O‘ta og‘ir: bolalar", "Из крайне тяжёлых — дети."),
+    ("severe", "inpatients", "beds_occupied", "last", "Из них в тяжёлом состоянии", "Шундан оғир", "Тяжёлые", "Og‘ir", "Из лежащих в стационаре — в тяжёлом состоянии."),
+    ("severe_pregnant", "inpatients", "severe", "last", "Из них беременные женщины", "Шундан ҳомиладор аёллар", "Тяжёлые: беременные", "Og‘ir: homiladorlar", "Из тяжёлых — беременные женщины."),
+    ("severe_children", "inpatients", "severe", "last", "Из них дети", "Шундан болалар", "Тяжёлые: дети", "Og‘ir: bolalar", "Из тяжёлых — дети."),
+    ("moderate", "inpatients", "beds_occupied", "last", "Из них в состоянии средней тяжести", "Шундан ўрта", "Средней тяжести", "O‘rta og‘irlikda", "Из лежащих в стационаре — в состоянии средней тяжести."),
+    ("moderate_pregnant", "inpatients", "moderate", "last", "Из них беременные женщины", "Шундан ҳомиладор аёллар", "Средние: беременные", "O‘rta: homiladorlar", "Из состояния средней тяжести — беременные женщины."),
+    ("moderate_children", "inpatients", "moderate", "last", "Из них дети", "Шундан болалар", "Средние: дети", "O‘rta: bolalar", "Из состояния средней тяжести — дети."),
+    ("disch", "outcome", "", "sum", "Выписано из стационара за отчётный день", "Шифохонадан чиқарилган беморлар сони", "Выписки", "Chiqarilganlar", "Сколько больных выписано из стационара за отчётный день (все, не только с гриппом)."),
+    ("beds_vacant", "outcome", "", "last", "Свободных коек для больных гриппом и ОРВИ", "Грипп ва ОРВИ беморлар учун бўш ўринлар сони", "Свободно", "Bo‘sh", "Сколько коек для больных гриппом и ОРВИ свободно на конец отчётного дня."),
+]
+Q7_OFF = ("hosp", "hosp_flu", "occ_pregnant", "occ_children")       # the questions of the old questionnaire: switched off, their figures stay
+
+Q7_RULES = [
+    ("error", "beds_icu <= beds_total", "Реанимационных коек ({beds_icu}) больше общего числа коек ({beds_total}).", "Реанимацион ўринлар ({beds_icu}) жами ўринлардан ({beds_total}) кўп."),
+    ("error", "beds_flu <= beds_total", "Коек для больных гриппом и ОРВИ ({beds_flu}) больше общего числа коек ({beds_total}).", "Грипп ва ОРВИ учун ажратилган ўринлар ({beds_flu}) жами ўринлардан ({beds_total}) кўп."),
+    ("error", "beds_children <= beds_flu", "Коек для детей ({beds_children}) больше коек для больных гриппом и ОРВИ ({beds_flu}).", "Болалар учун ўринлар ({beds_children}) грипп ва ОРВИ учун ажратилган ўринлардан ({beds_flu}) кўп."),
+    ("error", "visits_flu <= visits", "Обращений с гриппом и ОРВИ ({visits_flu}) больше, чем всего обращений ({visits}).", "Грипп ва ОРВИ билан мурожаатлар ({visits_flu}) жами мурожаатлардан ({visits}) кўп."),
+    ("error", "visits_flu_amb + visits_flu_inp == visits_flu", "Амбулаторных ({visits_flu_amb}) и стационарных ({visits_flu_inp}) вместе должно быть столько, сколько обращений с гриппом и ОРВИ ({visits_flu}).", "Амбулатор ({visits_flu_amb}) ва стационар ({visits_flu_inp}) йиғиндиси грипп ва ОРВИ билан мурожаатларга ({visits_flu}) тенг бўлиши керак."),
+    ("error", "visits_inp_pregnant <= visits_flu_inp", "Беременных среди госпитализированных ({visits_inp_pregnant}) больше, чем госпитализированных ({visits_flu_inp}).", "Ётқизилганлар орасидаги ҳомиладорлар ({visits_inp_pregnant}) ётқизилганлардан ({visits_flu_inp}) кўп."),
+    ("error", "visits_inp_children <= visits_flu_inp", "Детей среди госпитализированных ({visits_inp_children}) больше, чем госпитализированных ({visits_flu_inp}).", "Ётқизилганлар орасидаги болалар ({visits_inp_children}) ётқизилганлардан ({visits_flu_inp}) кўп."),
+    ("error", "extreme + severe + moderate <= beds_occupied", "Больных по степени тяжести вместе ({extreme} + {severe} + {moderate}) больше, чем лежит в стационаре ({beds_occupied}).", "Оғирлик даражаси бўйича беморлар йиғиндиси ({extreme} + {severe} + {moderate}) стационардаги беморлардан ({beds_occupied}) кўп."),
+    ("error", "extreme_pregnant <= extreme", "Беременных в крайне тяжёлом состоянии ({extreme_pregnant}) больше, чем крайне тяжёлых ({extreme}).", "Ўта оғир аҳволдаги ҳомиладорлар ({extreme_pregnant}) ўта оғир беморлардан ({extreme}) кўп."),
+    ("error", "extreme_children <= extreme", "Детей в крайне тяжёлом состоянии ({extreme_children}) больше, чем крайне тяжёлых ({extreme}).", "Ўта оғир аҳволдаги болалар ({extreme_children}) ўта оғир беморлардан ({extreme}) кўп."),
+    ("error", "severe_pregnant <= severe", "Беременных в тяжёлом состоянии ({severe_pregnant}) больше, чем тяжёлых ({severe}).", "Оғир аҳволдаги ҳомиладорлар ({severe_pregnant}) оғир беморлардан ({severe}) кўп."),
+    ("error", "severe_children <= severe", "Детей в тяжёлом состоянии ({severe_children}) больше, чем тяжёлых ({severe}).", "Оғир аҳволдаги болалар ({severe_children}) оғир беморлардан ({severe}) кўп."),
+    ("error", "moderate_pregnant <= moderate", "Беременных в состоянии средней тяжести ({moderate_pregnant}) больше, чем больных средней тяжести ({moderate}).", "Ўрта оғирликдаги ҳомиладорлар ({moderate_pregnant}) ўрта оғирликдаги беморлардан ({moderate}) кўп."),
+    ("error", "moderate_children <= moderate", "Детей в состоянии средней тяжести ({moderate_children}) больше, чем больных средней тяжести ({moderate}).", "Ўрта оғирликдаги болалар ({moderate_children}) ўрта оғирликдаги беморлардан ({moderate}) кўп."),
+    ("error", "beds_vacant <= beds_flu", "Свободных коек ({beds_vacant}) больше, чем коек для больных гриппом и ОРВИ ({beds_flu}).", "Бўш ўринлар ({beds_vacant}) грипп ва ОРВИ учун ажратилган ўринлардан ({beds_flu}) кўп."),
+    ("warning", "beds_vacant + beds_occupied <= beds_flu + 5 or beds_vacant == 0", "Свободных коек ({beds_vacant}) и больных в стационаре ({beds_occupied}) вместе больше, чем коек для гриппа и ОРВИ ({beds_flu}). Проверьте данные.", "Бўш ўринлар ({beds_vacant}) ва стационардаги беморлар ({beds_occupied}) биргаликда грипп ва ОРВИ учун ажратилган ўринлардан ({beds_flu}) кўп. Маълумотларни текширинг."),
+]
+
+
+def questionnaire_v7(c) -> None:
+    """One time: the questionnaire of 22 questions (see Q7). The codes whose meaning is the same stay (their old figures stay comparable); «beds_occupied» becomes the number of the patients
+    who are in hospital now; the questions of the old questionnaire about the admissions are switched off (not deleted: the old reports keep them); the rules are replaced."""
+    if c.execute("SELECT 1 FROM settings WHERE key='questionnaire_v7'").fetchone():
+        return
+    for i, (code, grp, parent, agg, ru, uz, sru, suz, hint) in enumerate(Q7, 1):
+        if c.execute("SELECT 1 FROM indicators WHERE code=?", (code,)).fetchone():
+            c.execute("UPDATE indicators SET grp=?, name_ru=?, name_uz=?, hint_ru=?, hint_uz=?, short_ru=?, short_uz=?, agg=?, sort=?, active=1, core=1, required=1, parent_code=? WHERE code=?",
+                      (grp, ru, lat(uz), hint, "", sru, suz, agg, i, parent, code))
+        else:
+            c.execute("INSERT INTO indicators(code, grp, name_ru, name_uz, hint_ru, hint_uz, short_ru, short_uz, agg, sort, core, required, parent_code) VALUES (?,?,?,?,?,?,?,?,?,?,1,1,?)",
+                      (code, grp, ru, lat(uz), hint, "", sru, suz, agg, i, parent))
+    for code in Q7_OFF:
+        c.execute("UPDATE indicators SET active=0, parent_code='', sort=900 WHERE code=?", (code,))
+    c.execute("DELETE FROM rules WHERE core=1")                                                       # the rules of the old questionnaire; the ones added on the site (core=0) stay
+    for i, (kind, expr, ru, uz) in enumerate(Q7_RULES, 1):
+        c.execute("INSERT INTO rules(kind, expr, message_ru, message_uz, sort, core) VALUES (?,?,?,?,?,1)", (kind, expr, ru, lat(uz), i))
+    c.execute("INSERT INTO settings(key, value) VALUES ('questionnaire_v7', ?)", (now(),))
 
 
 # the heads of the regional health departments (ССБ), as the administrator gave them: the region (as written in the list), the full name, the phones

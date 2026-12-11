@@ -1,5 +1,5 @@
 import io
-from conftest import make_facility, put_report
+from conftest import ANSWERS, make_facility, put_report
 
 
 def seed():
@@ -96,7 +96,7 @@ def test_report_edit_via_api_and_history(client):
     assert r.status_code == 200 and r.json()["version"] == 2
     bad = client.put("/api/reports", json={"facility_id": f1, "date": "2026-02-10", "values": {"visits": 99}, "reason": ""})
     assert bad.status_code == 400
-    block = client.put("/api/reports", json={"facility_id": f1, "date": "2026-02-10", "values": {"occ_pregnant": 500}, "reason": "тест"})
+    block = client.put("/api/reports", json={"facility_id": f1, "date": "2026-02-10", "values": {"beds_icu": 500}, "reason": "тест"})
     assert block.status_code in (400, 422) and "error" in block.json()
     rid = r.json()["id"]
     rep = client.get(f"/api/reports/{rid}").json()
@@ -221,10 +221,10 @@ def test_pulse_token_changes_when_reports_change(client):
     f = make_facility(1, fac="P")
     t1 = client.get("/api/pulse").json()["token"]
     assert t1 != t0                                                          # a facility was added
-    put_report(f, "2026-02-10", visits=5)
+    put_report(f, "2026-02-10", visits=15)
     t2 = client.get("/api/pulse").json()["token"]
     assert t2 != t1                                                          # a report arrived
-    put_report(f, "2026-02-10", visits=6)
+    put_report(f, "2026-02-10", visits=16)
     assert client.get("/api/pulse").json()["token"] != t2                    # a report was corrected (a new version)
     rid = client.get("/api/reports?d1=2026-02-10&d2=2026-02-10").json()["items"][0]["id"]
     t3 = client.get("/api/pulse").json()["token"]
@@ -285,11 +285,11 @@ def test_avatar_is_fetched_once_cached_and_hidden_from_others(client, monkeypatc
 
 def test_a_region_opens_into_its_facilities_directly(client):
     f1, f2, f3 = make_facility(1, "Район А", "A1"), make_facility(1, "Район Б", "B1"), make_facility(2, "Район В", "C1")
-    put_report(f1, "2026-02-10", visits=7)
+    put_report(f1, "2026-02-10", visits=17)
     r = client.get("/api/regions-table?d1=2026-02-10&d2=2026-02-10&level=rfac&parent_id=1").json()
     names = {x["name"]: x for x in r["rows"]}
     assert set(names) == {"A1", "B1"}                                                                 # the facilities of region 1 from every district, not of region 2
-    assert names["A1"]["values"]["visits"] == 7 and names["A1"]["reported"] == 1 and names["B1"]["reported"] == 0
+    assert names["A1"]["values"]["visits"] == 17 and names["A1"]["reported"] == 1 and names["B1"]["reported"] == 0
     assert names["A1"]["district"] == "Район А" and names["B1"]["district"] == "Район Б"
     a = mk_staff(client, "reg_rf", "admin", [2])
     assert a.get("/api/regions-table?d1=2026-02-10&d2=2026-02-10&level=rfac&parent_id=1").json()["rows"] == []   # another region is closed
@@ -311,9 +311,9 @@ def test_confidential_message_for_the_ministry_from_the_last_bot_question(client
     def press(data):
         bot.handle_update({"callback_query": {"id": "1", "data": data, "from": {"id": 660001, "first_name": "Сообщающий"}, "message": {"message_id": 1, "chat": {"id": 660001, "type": "private"}}}})
     press(f"sd:{f}:2026-02-10")
-    for a in ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6", "10"]:
+    for a in ANSWERS:
         say(a)
-    assert "16 из 16" in sent[-1][1] and "конфиденциально" in sent[-1][1]                         # the last question says that the message is confidential
+    assert "23 из 23" in sent[-1][1] and "конфиденциально" in sent[-1][1]                         # the last question says that the message is confidential
     say("x" * 1001)
     assert "слишком длинное" in sent[-1][1]
     say("В больнице нет тест-систем. Прошу помочь с поставкой.")
@@ -338,7 +338,7 @@ def test_confidential_message_for_the_ministry_from_the_last_bot_question(client
     assert client.get("/api/messages?unread=1").json()["items"] == []
     # a second submission without a message adds nothing; skipping the question is allowed
     press(f"sd:{f}:2026-02-09")
-    for a in ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6", "10"]:
+    for a in ANSWERS:
         say(a)
     say("❌ Нет сообщения")
     assert "Сообщение для Министерства: нет" in sent[-1][1]

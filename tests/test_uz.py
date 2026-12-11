@@ -112,9 +112,10 @@ def test_coverage_xlsx_follows_the_cookie(env):
 
 def test_validation_alerts_and_control_are_written_in_the_language_of_the_cookie(env):
     f = make_facility(1, "Район А", "Больница 1")
-    put_report(f, "2026-02-10", beds_flu=40, beds_occupied=39)                            # 97.5% of the beds: a critical alert
+    put_report(f, "2026-02-10", beds_flu=40, beds_occupied=39, moderate=33, beds_vacant=1)                            # 97.5% of the beds: a critical alert
     uz, ru = logged_in(), logged_in("ru")
-    full = dict(beds_total=10, beds_children=2, beds_flu=20, beds_occupied=5, visits=50, severe=5, occ_pregnant=1, occ_children=1, extreme=1, extreme_pregnant=0, extreme_children=0, hosp=10, disch=6, visits_flu=1, hosp_flu=1)
+    full = dict(beds_total=10, beds_icu=1, beds_flu=20, beds_children=2, visits=50, visits_flu=10, visits_flu_amb=7, visits_flu_inp=3, visits_inp_pregnant=1, visits_inp_children=1, beds_occupied=5, extreme=1, extreme_pregnant=0, extreme_children=0,
+                severe=2, severe_pregnant=0, severe_children=1, moderate=2, moderate_pregnant=1, moderate_children=1, disch=6, beds_vacant=5)
     bad = {"facility_id": f, "date": "2026-02-09", "values": full}
     v = uz.post("/api/validate", json=bad).json()
     assert "Gripp va ORVI uchun ajratilgan o‘rinlar (20) jami o‘rinlardan (10) ko‘p." in v["errors"] and not [m for m in v["errors"] + v["warnings"] if CYR.search(m)]

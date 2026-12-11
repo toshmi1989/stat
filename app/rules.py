@@ -140,7 +140,7 @@ def history_warnings(c, facility_id: int, report_date: str, values: dict, lang: 
         return []
     old = {r["code"]: r["value"] for r in c.execute("SELECT code, value FROM report_values WHERE report_id=?", (prev["id"],))}
     out, uz = [], lang == "uz"
-    for code, floor, ru, uzt in (("visits", 20, "Обращений", "Murojaatlar"), ("hosp", 10, "Госпитализаций", "Yotqizilganlar")):
+    for code, floor, ru, uzt in (("visits", 20, "Обращений", "Murojaatlar"), ("visits_flu_inp", 10, "Госпитализаций", "Yotqizilganlar")):
         a, b = values.get(code), old.get(code)
         if a is not None and b and a >= 3 * b and a >= floor:
             out.append(f"{uzt} avvalgi hisobotdan 3 baravar ko‘p ({b} → {a}). Tekshiring." if uz else f"{ru} в 3 и более раз больше, чем в прошлом отчёте ({b} → {a}). Проверьте.")

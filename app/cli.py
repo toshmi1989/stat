@@ -65,10 +65,16 @@ def demo() -> int:
                 if rnd.random() < .1:
                     continue
                 visits = int(30 + (14 - day) * rnd.uniform(1, 3) + rnd.randint(0, 15))
-                hosp, disch = rnd.randint(2, 10), rnd.randint(2, 9)
-                occ = max(0, min(beds, occ + hosp - disch))
-                reports.admin_save(c, fid, d, {"beds_total": beds * 3, "beds_children": beds // 4, "beds_flu": beds, "beds_occupied": occ, "visits": visits, "visits_flu": visits // 2, "hosp_flu": min(hosp, 1 + hosp // 2), "severe": visits // 8, "occ_pregnant": min(1, hosp // 3), "occ_children": min(hosp // 3, 1 + hosp // 2),
-                                               "extreme": visits // 25, "extreme_pregnant": 0, "extreme_children": 0, "hosp": hosp, "disch": disch}, "демо", by)
+                flu = visits // 2
+                inp, disch = min(flu, rnd.randint(2, 10)), rnd.randint(2, 9)
+                occ = max(0, min(int(beds * 1.3), occ + inp - disch))                       # the patients in hospital now: yesterday's plus the admitted minus the discharged
+                extreme, severe, moderate = occ // 12, occ // 5, occ // 3
+                reports.admin_save(c, fid, d, {"beds_total": beds * 3, "beds_icu": beds // 10, "beds_flu": beds, "beds_children": beds // 4,
+                                               "visits": visits, "visits_flu": flu, "visits_flu_amb": flu - inp, "visits_flu_inp": inp, "visits_inp_pregnant": min(1, inp // 3), "visits_inp_children": min(inp, inp // 3 + 1),
+                                               "beds_occupied": occ, "extreme": extreme, "extreme_pregnant": 0, "extreme_children": min(1, extreme),
+                                               "severe": severe, "severe_pregnant": min(1, severe // 3), "severe_children": min(severe, severe // 3 + 1),
+                                               "moderate": moderate, "moderate_pregnant": min(1, moderate // 3), "moderate_children": min(moderate, moderate // 3 + 1),
+                                               "disch": disch, "beds_vacant": max(beds - occ, 0)}, "демо", by)
     print("Добавлено учреждений:", len(fids))
     return 0
 
