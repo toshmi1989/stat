@@ -170,7 +170,7 @@ def test_the_sheet_for_the_heads_shows_who_sent_the_reports(client):
     assert len(one._charts) == 3                                                                      # one day: the ring instead of the course by days
 
 
-def test_occupancy_is_counted_from_the_admissions_of_the_chosen_period(client):
+def test_occupancy_is_counted_from_the_admissions_of_the_latest_day_of_the_period(client):
     from conftest import make_facility, put_report
     from app import stats
     from app.db import connect, tx
@@ -187,7 +187,9 @@ def test_occupancy_is_counted_from_the_admissions_of_the_chosen_period(client):
     assert t["beds_occupied"] == 5 + 7 and t["occ_estimated"] is True                                                # only the admissions of the chosen day, no days before it, no guessed stay
     assert t["occupancy"] == round(100 * 12 / 50, 1)
     w = stats.aggregate(c, user, "2026-02-05", "2026-02-10", "all")["all"]
-    assert w["beds_occupied"] == 3 + 4 + 2 + 5 + 7                                                                   # a week: the admissions of the whole week
+    assert w["beds_occupied"] == 5 + 7 and w["occupancy"] == round(100 * 12 / 50, 1)                                   # a week: the latest day of each facility, not the sum of the week (the same patients would be counted again)
+    f_only = stats.aggregate(c, user, "2026-02-05", "2026-02-09", "facility")[f]
+    assert f_only["beds_occupied"] == 2                                                                              # the facility did not report on the 10th: its latest day inside the period is the 9th
     one = stats.aggregate(c, user, "2026-02-10", "2026-02-10", "facility")[g]
     assert one["beds_occupied"] == 7 and not one["occ_estimated"]                                                    # a reported figure is never replaced
     assert "stay_days" not in client.get("/api/me").json()["thresholds"]
