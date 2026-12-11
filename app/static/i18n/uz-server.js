@@ -129,7 +129,7 @@ Object.assign(window.UZ, {
   "Все выбранные": "Tanlanganlarning barchasi",
   // forecast
   "Линейный тренд (метод наименьших квадратов) по последним дням с данными; значения не ниже нуля": "Ma’lumotli so‘nggi kunlar bo‘yicha chiziqli trend (eng kichik kvadratlar usuli); qiymatlar noldan past emas",
-  "Занятые койки сегодня + прогноз госпитализаций − прогноз выписок за каждый следующий день": "Bugungi band o‘rinlar + yotqizilganlar prognozi − har bir keyingi kun uchun chiqarilganlar prognozi",
+  "Тенденция числа больных, находящихся в стационаре, за последние дни": "So‘nggi kunlarda statsionardagi bemorlar sonining tendensiyasi",
   "Низкая: данных меньше 5 дней": "Past: ma’lumot 5 kundan kam",
   "Низкая: данных недостаточно для прогноза": "Past: prognoz uchun ma’lumot yetarli emas",
   "Укажите решение: выполнено или отклонено": "Qarorni ko‘rsating: bajarildi yoki rad etildi",
