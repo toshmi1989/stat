@@ -55,7 +55,7 @@ function tileTip(r, th) {
   L.push(T("Всего коек: {a}, из них для гриппа и ОРВИ: {b}", { a: nz(v.beds_total), b: nz(v.beds_flu) }));
   L.push(T("Госпитализировано за период: {a}, из них с гриппом и ОРВИ: {b}", { a: nz(v.hosp), b: nz(v.hosp_flu) }));
   if (o != null) {
-    L.push(v.occ_est > 0 && v.occ_rep > 0 ? T("Занято: {a} (по данным учреждений {r}, расчёт {e})", { a: nz(v.beds_occupied), r: nz(v.occ_rep), e: nz(v.occ_est) }) : v.occ_est > 0 ? T("Занято (расч.): {a} (выписанные в день × {n} дн.)", { a: nz(v.beds_occupied), n: th.stay_days }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
+    L.push(v.occ_est > 0 && v.occ_rep > 0 ? T("Занято: {a} (по данным учреждений {r}, расчёт {e})", { a: nz(v.beds_occupied), r: nz(v.occ_rep), e: nz(v.occ_est) }) : v.occ_est > 0 ? T("Занято (расч.): {a} (выписанные в день × {n} дн.)", { a: nz(v.beds_occupied), n: num(stayOf(v).days) }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
     L.push(T("Загрузка = {a} ÷ {b} = {p}%", { a: nz(v.beds_occupied), b: nz(v.beds_flu), p: num(o) }));
     if (o > 100) L.push(T("Больше 100%: расчётно занято больше коек, чем выделено для гриппа и ОРВИ."));
   }
@@ -127,7 +127,7 @@ async function occWindow(row, d1, d2) {
     <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${pure ? T("расчётно занято (выписанные в день × срок лечения)") : T("занято коек для гриппа и ОРВИ")}</span></div><i>÷</i>
       <div class="ow-box"><b>${nz(flu)}</b><span>${T("койки для гриппа и ОРВИ")}</span></div><i>=</i><div class="ow-box res ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${T("загрузка")}</span></div></div>
     ${est && rep > 0 ? `<p class="muted sm" style="margin:8px 0 0">${T("Из них {a} — занятые койки по данным учреждений, {b} — расчёт по выпискам ({n} учр. пока не сообщают занятые койки).", { a: nz(rep), b: nz(adm), n: v.occ_est_n || 0 })}</p>` : ""}
-    ${est ? `<p class="muted sm" style="margin:8px 0 0">${T("Расчёт: занято = выписанные в день с гриппом и ОРВИ (среднее за 7 дней) × средний срок лечения ({n} дн.). Доля гриппа среди выписанных берётся по поступившим. Когда учреждение внесёт занятые койки, берётся его цифра.", { n: th.stay_days })}</p>` : ""}
+    ${est ? `<p class="muted sm" style="margin:8px 0 0">${T("Расчёт: занято = выписанные в день с гриппом и ОРВИ (среднее за 7 дней) × средний срок лечения: {s}. Доля гриппа среди выписанных берётся по поступившим. Когда учреждение внесёт занятые койки, берётся его цифра, а срок лечения уточняется по ответам учреждений.", { s: stayText(stayOf(v)) })}</p>` : ""}
     ${over ? `<p class="ow-warn">⚠ ${T("Больше 100%: расчётно занято больше коек, чем выделено для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
     <div class="ow-cards">${beds}${visits}${hosp}</div>
     <details class="ow-more" open><summary>${T("Учреждения региона по загрузке")}</summary>${fac}</details>
