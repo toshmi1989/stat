@@ -55,9 +55,9 @@ function tileTip(r, th) {
   L.push(T("Всего коек: {a}, из них для гриппа и ОРВИ: {b}", { a: nz(v.beds_total), b: nz(v.beds_flu) }));
   L.push(T("Госпитализировано за период: {a}, из них с гриппом и ОРВИ: {b}", { a: nz(v.hosp), b: nz(v.hosp_flu) }));
   if (o != null) {
-    L.push(v.occ_estimated ? T("Занято: {a} (госпитализированные с гриппом и ОРВИ в последний день отчёта)", { a: nz(v.beds_occupied) }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
+    L.push(v.occ_estimated ? T("Занято: {a} (расчёт: поступившие − выписанные)", { a: nz(v.beds_occupied) }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
     L.push(T("Загрузка = {a} ÷ {b} = {p}%", { a: nz(v.beds_occupied), b: nz(v.beds_flu), p: num(o) }));
-    if (o > 100) L.push(T("Больше 100%: в последний день отчёта поступило больше больных, чем выделено коек для гриппа и ОРВИ."));
+    if (o > 100) L.push(T("Больше 100%: расчётно занято больше коек, чем выделено для гриппа и ОРВИ."));
   }
   L.push(T("Учреждений сдали отчёт: {a} из {b}", { a: r.reported, b: r.facilities }));
   return L.join("\n");
@@ -124,14 +124,13 @@ async function occWindow(row, d1, d2) {
   const html = fac => `<div class="ow">
     <div class="ow-head"><div><h2>${esc(rname(row.name))}</h2><div class="muted sm">${T("Загрузка коек")}${est ? " " + T(" (расч.)") : ""} · ${d1 === d2 ? dm(d1) : dm(d1) + " — " + dm(d2)}</div></div>
       <div class="ow-big ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${st === "none" ? "" : STATE[st]}</span></div></div>
-    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${pure ? T("госпитализировано с гриппом и ОРВИ в последний день отчёта") : T("занято коек для гриппа и ОРВИ")}</span></div><i>÷</i>
+    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${pure ? T("расчётно занято (поступившие − выписанные)") : T("занято коек для гриппа и ОРВИ")}</span></div><i>÷</i>
       <div class="ow-box"><b>${nz(flu)}</b><span>${T("койки для гриппа и ОРВИ")}</span></div><i>=</i><div class="ow-box res ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${T("загрузка")}</span></div></div>
     ${est && rep > 0 ? `<p class="muted sm" style="margin:8px 0 0">${T("Из них {a} — занятые койки по данным учреждений, {b} — расчёт по поступившим с гриппом и ОРВИ ({n} учр. пока не сообщают занятые койки).", { a: nz(rep), b: nz(adm), n: v.occ_est_n || 0 })}</p>` : ""}
-    ${est ? `<p class="muted sm" style="margin:8px 0 0">${T("Для периода берётся последний день отчёта каждого учреждения, а не сумма: иначе одни и те же больные считались бы несколько раз.")}</p>` : ""}
-    ${over ? `<p class="ow-warn">⚠ ${T("Больше 100%: в последний день отчёта поступило больше больных, чем выделено коек для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
+    ${est ? `<p class="muted sm" style="margin:8px 0 0">${T("Расчёт: занято = занято накануне + поступившие с гриппом и ОРВИ − выписанные. Пока учреждение не сообщило занятые койки, начальный остаток считается нулевым, и цифра занижена; после его ответа расчёт идёт от этой цифры и сам уточняет долю выписанных с гриппом.")}</p>` : ""}
+    ${over ? `<p class="ow-warn">⚠ ${T("Больше 100%: расчётно занято больше коек, чем выделено для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
     <div class="ow-cards">${beds}${visits}${hosp}</div>
     <details class="ow-more" open><summary>${T("Учреждения региона по загрузке")}</summary>${fac}</details>
-    ${est && hf > occ ? `<details class="ow-more"><summary>${T("Почему в расчёте {a}, а не {b}", { a: nz(occ), b: nz(hf) })}</summary><p class="muted sm">${T("В расчёт вошло {a} из {b} госпитализированных с гриппом и ОРВИ за период: берётся последний день отчёта каждого учреждения, не берутся учреждения без указанных коек для гриппа и ОРВИ и те, которые сами сообщают занятые койки.", { a: nz(occ), b: nz(hf) })}</p></details>` : ""}
     <div class="ow-foot"><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div>
       <div class="muted sm">${T("Учреждений сдали отчёт: {a} из {b}", { a: row.reported, b: row.facilities })}${est ? " · " + T("Предупреждения по расчётной загрузке не рассылаются.") : ""}</div></div>
     <div class="row mt"><button class="btn pri" id="ow-go">${T("Открыть регион на панели")}</button><button class="btn" id="ow-x">${T("Закрыть")}</button></div></div>`;

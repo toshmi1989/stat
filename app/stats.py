@@ -57,6 +57,37 @@ def facility_totals(days: dict, inds) -> dict:
     return out
 
 
+LOOKBACK = 30       # days before the period over which the movement of the patients is rolled
+
+
+def occupied_balance(days: dict, last: str):
+    """The occupied beds of a facility with flu and ARVI on its day `last`, counted from the movement of the patients until the facility reports them itself:
+    occupied = occupied the day before + admitted with flu and ARVI - discharged with flu and ARVI. The discharges are asked for all the patients, so the part with flu is taken as
+    the share of flu among those who came; as soon as the facility reports the occupied beds twice, the share is calibrated by its own figures (what really left between the two reports),
+    and every reported number becomes the new starting point. The start, before the first report, is zero: the figure then shows the growth since the data began (the real level
+    of a facility is unknown until it says it). None when the facility has no movement at all."""
+    seq = sorted((dt, v) for dt, v in days.items() if dt <= last)
+    adm_all, hosp_all = sum(v.get("hosp_flu", 0) for _, v in seq), sum(v.get("hosp", 0) for _, v in seq)
+    k = min(1.0, adm_all / hosp_all) if hosp_all else 0.0
+    anchors = [(dt, v["beds_occupied"]) for dt, v in seq if "beds_occupied" in v]
+    num = den = 0.0
+    for (d0, o0), (d1, o1) in zip(anchors, anchors[1:]):                    # between two reports: how many of the discharged were with flu
+        between = [v for dt, v in seq if d0 < dt <= d1]
+        dis = sum(v.get("disch", 0) for v in between)
+        if dis > 0:
+            num += max(0.0, min(o0 + sum(v.get("hosp_flu", 0) for v in between) - o1, dis))
+            den += dis
+    if den:
+        k = num / den
+    occ = None
+    for dt, v in seq:
+        if "beds_occupied" in v:
+            occ = float(v["beds_occupied"])
+        elif "hosp_flu" in v or "disch" in v:
+            occ = max(0.0, (occ or 0.0) + v.get("hosp_flu", 0) - k * v.get("disch", 0))
+    return None if occ is None else round(occ)
+
+
 def derive(t: dict) -> dict:
     t["occ_estimated"] = t.get("occ_est_n", 0) > 0          # the occupied beds are counted from the admissions, not reported
     flu = t.get("beds_flu", 0)
@@ -78,7 +109,7 @@ def add(total: dict, part: dict, inds) -> None:
 def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, district_id=None, facility_id=None) -> dict:
     """{key: {code: value, 'beds_free', 'occupancy', 'reported'}} grouped by 'all' | 'region' | 'district' | 'facility'."""
     inds = indicators(c)
-    ld = load(c, user, d1, d2, region_id, district_id, facility_id)
+    ld = load(c, user, (date.fromisoformat(d1) - timedelta(days=LOOKBACK)).isoformat(), d2, region_id, district_id, facility_id)      # some days before the period: the balance of the patients is rolled over them
     groups: dict = defaultdict(dict)
     n = defaultdict(int)
     for fid, days in ld["data"].items():
@@ -90,10 +121,7 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
         ft = facility_totals(inside, inds)
         add(groups[key], ft, inds)
         n[key] += 1
-        est = None
-        if "beds_occupied" not in ft and ft.get("beds_flu"):         # nobody reports the occupied beds: the patients with flu and ARVI admitted on the facility's latest day of the period
-            with_flu = [dt for dt, v in inside.items() if "hosp_flu" in v]      # (a state, like the beds: the sum of a week would count the same patients again and go over 100%); only where the beds for flu and ARVI are known
-            est = inside[max(with_flu)]["hosp_flu"] if with_flu else None
+        est = occupied_balance({dt: v for dt, v in days.items() if dt <= d2}, max(inside)) if "beds_occupied" not in ft and ft.get("beds_flu") else None      # only where the beds for flu and ARVI are known
         if est is not None:                                   # nobody reported the occupied beds of this facility: they are counted from the admissions
             g = groups[key]
             g["beds_occupied"] = g.get("beds_occupied", 0) + est

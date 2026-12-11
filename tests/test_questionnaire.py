@@ -170,30 +170,49 @@ def test_the_sheet_for_the_heads_shows_who_sent_the_reports(client):
     assert len(one._charts) == 3                                                                      # one day: the ring instead of the course by days
 
 
-def test_occupancy_is_counted_from_the_admissions_of_the_latest_day_of_the_period(client):
-    from conftest import make_facility, put_report
+def _drop_occupied(fid, *dates):
+    from app.db import tx
+    with tx() as c:
+        c.execute("DELETE FROM report_values WHERE code='beds_occupied' AND report_id IN (SELECT id FROM reports WHERE facility_id=? AND report_date IN (%s))" % ",".join("?" * len(dates)), (fid, *dates))
+
+
+def _agg(group="all", d1="2026-02-10", d2="2026-02-10"):
     from app import stats
-    from app.db import connect, tx
+    from app.db import connect
+    return stats.aggregate(connect(), {"id": 1, "role": "super_admin", "regions": None}, d1, d2, group)
+
+
+def test_occupancy_is_counted_from_the_movement_of_the_patients_until_the_occupied_beds_are_reported(client):
+    from conftest import make_facility, put_report
     f = make_facility(1, "Район А", "Больница 1")
     g = make_facility(1, "Район А", "Больница 2")
-    for d, h in (("2026-02-03", 9), ("2026-02-05", 3), ("2026-02-07", 4), ("2026-02-09", 2), ("2026-02-10", 5)):
-        put_report(f, d, hosp=h, hosp_flu=h, beds_flu=40)
-    put_report(g, "2026-02-10", hosp_flu=1, beds_flu=10, beds_occupied=7)                                              # this one reports the occupied beds itself
-    with tx() as c:
-        c.execute("DELETE FROM report_values WHERE code='beds_occupied' AND report_id IN (SELECT id FROM reports WHERE facility_id=?)", (f,))
-    c = connect()
-    user = {"id": 1, "role": "super_admin", "regions": None}
-    t = stats.aggregate(c, user, "2026-02-10", "2026-02-10", "all")["all"]
-    assert t["beds_occupied"] == 5 + 7 and t["occ_estimated"] is True                                                # only the admissions of the chosen day, no days before it, no guessed stay
-    assert t["occupancy"] == round(100 * 12 / 50, 1)
-    w = stats.aggregate(c, user, "2026-02-05", "2026-02-10", "all")["all"]
-    assert w["beds_occupied"] == 5 + 7 and w["occupancy"] == round(100 * 12 / 50, 1)                                   # a week: the latest day of each facility, not the sum of the week (the same patients would be counted again)
-    f_only = stats.aggregate(c, user, "2026-02-05", "2026-02-09", "facility")[f]
-    assert f_only["beds_occupied"] == 2                                                                              # the facility did not report on the 10th: its latest day inside the period is the 9th
-    one = stats.aggregate(c, user, "2026-02-10", "2026-02-10", "facility")[g]
-    assert one["beds_occupied"] == 7 and not one["occ_estimated"]                                                    # a reported figure is never replaced
+    days = (("2026-02-08", 10, 20, 10), ("2026-02-09", 6, 12, 8), ("2026-02-10", 4, 8, 4))                      # admitted with flu, admitted in all, discharged in all
+    for d, hf, h, ds in days:
+        put_report(f, d, hosp_flu=hf, hosp=h, disch=ds, beds_flu=40)
+    _drop_occupied(f, *[d for d, *_ in days])
+    put_report(g, "2026-02-10", hosp_flu=1, beds_flu=10, beds_occupied=7)                                       # this one reports the occupied beds itself
+    t = _agg()["all"]
+    assert _agg("facility")[f]["beds_occupied"] == 9 and t["beds_occupied"] == 9 + 7 and t["occ_estimated"] is True     # the share of flu among those who left = 20/40 = 0.5: 10-5=5, 5+6-4=7, 7+4-2=9
+    assert t["occupancy"] == round(100 * 16 / 50, 1)
+    assert _agg("facility", "2026-02-08", "2026-02-10")[f]["beds_occupied"] == 9                                 # a week: the state of the latest day, not a sum
+    assert _agg("facility", "2026-02-09", "2026-02-09")[f]["beds_occupied"] == 7                                 # the same facility seen on the 9th
+    assert _agg("facility")[g]["beds_occupied"] == 7 and not _agg("facility")[g]["occ_estimated"]                # a reported figure is never replaced
     assert "stay_days" not in client.get("/api/me").json()["thresholds"]
     assert not [a for a in client.get("/api/alerts").json()["items"] if a["kind"] in ("occupancy", "facility_occupancy")]   # an estimate gives no alarm
+
+
+def test_the_estimate_calibrates_itself_by_the_reports_of_the_occupied_beds(client):
+    from conftest import make_facility, put_report
+    f = make_facility(1, "Район А", "Больница 1")
+    put_report(f, "2026-02-07", hosp_flu=0, hosp=0, disch=0, occ_pregnant=0, occ_children=0, beds_flu=40, beds_occupied=20)                     # the first real number
+    put_report(f, "2026-02-08", hosp_flu=10, hosp=20, disch=10, beds_flu=40)
+    put_report(f, "2026-02-09", hosp_flu=0, hosp=0, disch=0, occ_pregnant=0, occ_children=0, beds_flu=40, beds_occupied=18)                      # the second: 20 + 10 - 18 = 12 left with flu, but only 10 left at all: all of them
+    put_report(f, "2026-02-10", hosp_flu=4, hosp=8, disch=4, beds_flu=40)
+    _drop_occupied(f, "2026-02-08", "2026-02-10")
+    one = _agg("facility")[f]                                                                                   # the 10th has no number: 18 (the report of the 9th) + 4 - 4 (every discharged one had flu, as the calibration found)
+    assert one["beds_occupied"] == 18 and one["occ_estimated"] is True
+    put_report(f, "2026-02-10", hosp_flu=4, hosp=8, disch=4, beds_flu=40, beds_occupied=25)                      # the facility starts to report: its number is taken as it is
+    assert _agg("facility")[f]["beds_occupied"] == 25 and not _agg("facility")[f]["occ_estimated"]
 
 
 def test_children_beds_question_is_added_after_the_flu_beds_on_an_existing_database(client):
@@ -216,16 +235,13 @@ def test_children_beds_question_is_added_after_the_flu_beds_on_an_existing_datab
 
 def test_estimated_occupancy_ignores_a_facility_without_flu_beds(client):
     from conftest import make_facility, put_report
-    from app import stats
-    from app.db import connect, tx
     f = make_facility(1, "Район А", "Больница 1")
     g = make_facility(1, "Район А", "Больница 2")
-    put_report(f, "2026-02-10", hosp=6, hosp_flu=6, beds_flu=20)
-    put_report(g, "2026-02-10", hosp=30, hosp_flu=30, beds_flu=0, beds_children=0)                                # admissions, but the beds for flu and ARVI are not known
-    with tx() as c:
-        c.execute("DELETE FROM report_values WHERE code='beds_occupied'")
-    t = stats.aggregate(connect(), {"id": 1, "role": "super_admin", "regions": None}, "2026-02-10", "2026-02-10", "all")["all"]
-    assert t["beds_occupied"] == 6 and t["occupancy"] == 30.0                 # 6 / 20, not 36 / 20
+    put_report(f, "2026-02-10", hosp=6, hosp_flu=6, disch=0, beds_flu=20)
+    put_report(g, "2026-02-10", hosp=30, hosp_flu=30, disch=0, beds_flu=0, beds_children=0)                  # movement, but the beds for flu and ARVI are not known
+    _drop_occupied(f, "2026-02-10"); _drop_occupied(g, "2026-02-10")
+    t = _agg()["all"]
+    assert t["beds_occupied"] == 6 and t["occupancy"] == 30.0                                                  # 6 / 20, not 36 / 20
 
 
 def test_the_occupied_beds_question_is_asked_again_as_the_last_one_without_a_limit(client):
