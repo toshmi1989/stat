@@ -85,7 +85,8 @@ CREATE TABLE IF NOT EXISTS tg_users (
     lang TEXT NOT NULL DEFAULT 'ru',
     phone TEXT NOT NULL DEFAULT '',
     active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT '', last_seen TEXT NOT NULL DEFAULT ''
+    created_at TEXT NOT NULL DEFAULT '', last_seen TEXT NOT NULL DEFAULT '',
+    facility_id INTEGER                                       -- the facility the person last picked to report for: opened at once next time, and the one the reminders are about
 );
 -- who may report for which facility: the primary responsible person and, if the administrator wishes, a reserve one
 CREATE TABLE IF NOT EXISTS assignments (
@@ -394,6 +395,8 @@ def init_db() -> None:
             if col not in {r["name"] for r in c.execute("PRAGMA table_info(ministry_messages)")}:
                 c.execute(f"ALTER TABLE ministry_messages ADD COLUMN {col} {ddl}")
         c.execute("UPDATE ministry_messages SET thread_id=id WHERE thread_id IS NULL")
+        if "facility_id" not in {r["name"] for r in c.execute("PRAGMA table_info(tg_users)")}:                # a database made before the facility was remembered for the person
+            c.execute("ALTER TABLE tg_users ADD COLUMN facility_id INTEGER")
         if "can_manage_territories" not in {r["name"] for r in c.execute("PRAGMA table_info(staff)")}:      # a database made before the territories of the administrators
             c.execute("ALTER TABLE staff ADD COLUMN can_manage_territories INTEGER NOT NULL DEFAULT 0")
         if "required" not in {r["name"] for r in c.execute("PRAGMA table_info(indicators)")}:                # a database made before the editor of the questionnaire

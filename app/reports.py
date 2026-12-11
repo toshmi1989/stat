@@ -79,6 +79,22 @@ def user_facilities(c, tg_id: str) -> list:
                         WHERE a.tg_id=? AND a.active=1 AND u.active=1 AND f.active=1 AND d.active=1 AND r.active=1 ORDER BY r.sort, d.name_ru, f.name_ru""", (str(tg_id),)).fetchall()
 
 
+def pin(c, tg_id: str, facility_id: int) -> dict:
+    """The person picked this facility to report for: it is remembered (the page opens it at once next time) and the reminders about missing reports come for it. The right is checked here.
+    {changed: it is a different facility than before, via_region: the person has it through the access to a whole region (not assigned by name)}."""
+    if not access(c, tg_id, facility_id):
+        raise ReportError("У вас нет прав отправлять отчёт за это учреждение", 403)
+    prev = c.execute("SELECT facility_id FROM tg_users WHERE tg_id=?", (str(tg_id),)).fetchone()
+    c.execute("UPDATE tg_users SET facility_id=? WHERE tg_id=?", (int(facility_id), str(tg_id)))
+    return {"changed": not prev or prev["facility_id"] != int(facility_id), "via_region": _direct_access(c, tg_id, facility_id) is None}
+
+
+def pinned(c, tg_id: str):
+    """The remembered facility of the person if he still may report for it, else None."""
+    r = c.execute("SELECT facility_id FROM tg_users WHERE tg_id=?", (str(tg_id),)).fetchone()
+    return r["facility_id"] if r and r["facility_id"] and access(c, tg_id, r["facility_id"]) else None
+
+
 # ---------------------------------------------------------------- locking and editing windows
 def effective_locked(rep, st: dict, ref: datetime | None = None) -> bool:
     if rep["locked"]:
@@ -271,6 +287,9 @@ def control(c, user, d: str, region_id=None, district_id=None, facility_id=None,
     for a_ in c.execute("""SELECT a.facility_id, a.kind, a.fio, u.first_name, u.last_name, u.username, a.tg_id FROM assignments a JOIN tg_users u ON u.tg_id=a.tg_id
                            WHERE a.active=1 AND u.active=1"""):
         resp.setdefault(a_["facility_id"], []).append((a_["fio"] or " ".join(x for x in (a_["first_name"], a_["last_name"]) if x) or a_["username"] or a_["tg_id"]) + ((" (zaxira)" if uz else " (резерв)") if a_["kind"] == "reserve" else ""))
+    for p_ in c.execute("""SELECT u.facility_id, u.first_name, u.last_name, u.username, u.tg_id FROM tg_users u WHERE u.active=1 AND u.facility_id IS NOT NULL"""):
+        if not _direct_access(c, p_["tg_id"], p_["facility_id"]) and access(c, p_["tg_id"], p_["facility_id"]):          # a person with the access to a region, who picked this facility
+            resp.setdefault(p_["facility_id"], []).append((" ".join(x for x in (p_["first_name"], p_["last_name"]) if x) or p_["username"] or p_["tg_id"]) + (" (biriktirilgan)" if uz else " (закреплён)"))
     overdue = now_dt() > deadline(st, dd)
     out, counts = [], {"total": 0, "sent": 0, "not_sent": 0, "overdue": 0, "corrected": 0, "returned": 0, "no_responsible": 0}
     for r in rows:
