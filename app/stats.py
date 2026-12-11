@@ -90,7 +90,10 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
         ft = facility_totals(inside, inds)
         add(groups[key], ft, inds)
         n[key] += 1
-        est = ft.get("hosp_flu") if "beds_occupied" not in ft and ft.get("beds_flu") else None      # nobody reports the occupied beds: the patients with flu and ARVI admitted in the chosen period (exact figures, no guessing of the stay); only where the beds for flu and ARVI are known
+        est = None
+        if "beds_occupied" not in ft and ft.get("beds_flu"):         # nobody reports the occupied beds: the patients with flu and ARVI admitted on the facility's latest day of the period
+            with_flu = [dt for dt, v in inside.items() if "hosp_flu" in v]      # (a state, like the beds: the sum of a week would count the same patients again and go over 100%); only where the beds for flu and ARVI are known
+            est = inside[max(with_flu)]["hosp_flu"] if with_flu else None
         if est is not None:                                   # nobody reported the occupied beds of this facility: they are counted from the admissions
             g = groups[key]
             g["beds_occupied"] = g.get("beds_occupied", 0) + est
