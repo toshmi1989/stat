@@ -416,6 +416,7 @@ def init_db() -> None:
         ems_v1(c)
         ems_v2(c)
         occupied_unbounded_v4(c)
+        occupied_back_v1(c)
         if not c.execute("SELECT 1 FROM settings WHERE key='default_lang_uz_v1'").fetchone():     # one time: a database made earlier still has the old default
             c.execute("UPDATE settings SET value='uz' WHERE key='default_lang'")
             c.execute("INSERT INTO settings(key, value) VALUES ('default_lang_uz_v1', ?)", (now(),))
@@ -468,6 +469,17 @@ def occupied_unbounded_v4(c) -> None:
         return
     c.execute("DELETE FROM rules WHERE core=1 AND expr='beds_occupied <= beds_flu'")
     c.execute("INSERT INTO settings(key, value) VALUES ('occupied_unbounded_v4', ?)", (now(),))
+
+
+def occupied_back_v1(c) -> None:
+    """One time: the question «how many beds are occupied by patients with flu and ARVI at the end of the day» is asked again, as the last question of the questionnaire
+    (the estimate from the admissions was too rough). No rule limits it: the number of the occupied beds may be above the number of the beds. It can be switched off or moved again in the editor."""
+    if c.execute("SELECT 1 FROM settings WHERE key='occupied_back_v1'").fetchone():
+        return
+    if c.execute("SELECT 1 FROM indicators WHERE code='beds_occupied'").fetchone():
+        last = c.execute("SELECT COALESCE(MAX(sort), 0) FROM indicators WHERE sort < 900 AND code != 'beds_occupied'").fetchone()[0]
+        c.execute("UPDATE indicators SET active=1, required=1, parent_code='', sort=? WHERE code='beds_occupied'", (last + 1,))
+    c.execute("INSERT INTO settings(key, value) VALUES ('occupied_back_v1', ?)", (now(),))
 
 
 # the heads of the regional health departments (ССБ), as the administrator gave them: the region (as written in the list), the full name, the phones

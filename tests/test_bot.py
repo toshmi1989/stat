@@ -80,7 +80,7 @@ def test_region_user_reports_for_any_facility_of_region(bot):
     assert f"sf:{other}" not in flat
     cb(bot, 200200, f"sf:{f2}")
     cb(bot, 200200, f"sd:{f2}:2026-02-10")
-    for a in ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6"]:
+    for a in ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6", "10"]:
         msg(bot, 200200, a)
     msg(bot, 200200, NOTE_SKIP)
     cb(bot, 200200, "ok")
@@ -125,7 +125,7 @@ def test_form_validation_blocks_and_saves(bot):
     assign(100103, fid)
     cb(bot, 100103, f"sf:{fid}")
     cb(bot, 100103, f"sd:{fid}:2026-02-10")
-    answers = ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6"]
+    answers = ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6", "10"]
     for a in answers:
         msg(bot, 100103, a)
     msg(bot, 100103, NOTE_SKIP)
@@ -282,7 +282,7 @@ def test_typed_word_yesterday(bot):
     assert "2026-02-09" in last(700705)
 
 
-ANS = ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6"]
+ANS = ["100", "40", "10", "50", "20", "10", "5", "1", "1", "5", "1", "0", "0", "6", "10"]
 
 
 def send_report(uid, f, d, answers):
@@ -395,28 +395,28 @@ def test_questionnaire_in_uzbek_latin_with_clear_questions_and_limits(bot):
         c.execute("UPDATE tg_users SET lang='uz' WHERE tg_id=700790")
     cb(bot, 700790, f"sd:{f}:2026-02-10")
     q1 = last(700790)
-    assert "1-savol / 15" in q1 and "Jami o‘rinlar soni" in q1
+    assert "1-savol / 16" in q1 and "Jami o‘rinlar soni" in q1
     assert "Muassasadagi" not in q1 and "raqamlar bilan" not in q1 and "O‘rinlar fondi" not in q1          # only the question: no explanations, no section titles
     assert "Son" in SENT[-1][2]["input_field_placeholder"]                                               # «write a number» is the placeholder of the input field
     assert not any("а" <= ch.lower() <= "я" for ch in q1.replace("Больница", ""))                # no Cyrillic in the questions of the Uzbek bot
     msg(bot, 700790, "40")
     q2 = last(700790)
-    assert "2-savol / 15" in q2 and "Shundan gripp va ORVI bilan kasallangan bemorlar uchun ajratilgan o‘rinlar soni" in q2 and "1-savolga qo‘shimcha:</i> Jami o‘rinlar soni: <b>40</b>" in q2
+    assert "2-savol / 16" in q2 and "Shundan gripp va ORVI bilan kasallangan bemorlar uchun ajratilgan o‘rinlar soni" in q2 and "1-savolga qo‘shimcha:</i> Jami o‘rinlar soni: <b>40</b>" in q2
     SENT.clear()
     msg(bot, 700790, "50")                                                                           # more than the answer to question 1
     both = " ".join(t for c, t, m in SENT)
-    assert "<b>40</b> dan oshmasligi kerak" in both and "2-savol / 15" in last(700790)                      # told at once, and the same question again
+    assert "<b>40</b> dan oshmasligi kerak" in both and "2-savol / 16" in last(700790)                      # told at once, and the same question again
     msg(bot, 700790, "30")                                                                           # 2: 30 beds for flu
     q3 = last(700790)
-    assert "3-savol / 15" in q3 and "Shundan nechtasi bolalar uchun" in q3 and "2-savolga qo‘shimcha:</i> Shundan gripp va ORVI bilan kasallangan bemorlar uchun ajratilgan o‘rinlar soni: <b>30</b>" in q3
+    assert "3-savol / 16" in q3 and "Shundan nechtasi bolalar uchun" in q3 and "2-savolga qo‘shimcha:</i> Shundan gripp va ORVI bilan kasallangan bemorlar uchun ajratilgan o‘rinlar soni: <b>30</b>" in q3
     SENT.clear()
     msg(bot, 700790, "31")                                                                           # more children's beds than the beds for flu
-    assert "<b>30</b> dan oshmasligi kerak" in " ".join(t for c, t, m in SENT) and "3-savol / 15" in last(700790)
+    assert "<b>30</b> dan oshmasligi kerak" in " ".join(t for c, t, m in SENT) and "3-savol / 16" in last(700790)
     msg(bot, 700790, "5"); msg(bot, 700790, "5")                                                    # 3: 5 children's beds, 4: 5 visits
-    assert "5-savol / 15" in last(700790)
-    for a in ["2", "3", "2", "1", "1", "4", "1", "0", "0", "1"]:                                      # questions 5..14 (flu visits 2 <= 5; hospitalised 3, with flu 2; 7 and 8 <= 2; severe 4 <= visits 5)
+    assert "5-savol / 16" in last(700790)
+    for a in ["2", "3", "2", "1", "1", "4", "1", "0", "0", "1", "9"]:                                  # questions 5..15 (flu visits 2 <= 5; hospitalised 3, with flu 2; 7 and 8 <= 2; severe 4 <= visits 5; 9 beds occupied: no limit)
         msg(bot, 700790, a)
-    assert "15-savol / 15" in last(700790) and "Sog‘liqni saqlash vazirligiga xabar" in last(700790) and "maxfiy" in last(700790)
+    assert "16-savol / 16" in last(700790) and "Sog‘liqni saqlash vazirligiga xabar" in last(700790) and "maxfiy" in last(700790)
     msg(bot, 700790, "❌ Xabar yo‘q")
     prev = last(700790)
     assert "7. Shundan gripp va ORVI bilan kasallangan bemorlar soni: <b>2</b>" in prev and "14. " in prev
@@ -676,10 +676,10 @@ def test_broadcast_can_go_to_the_heads_of_regions_or_to_the_responsible_for_faci
 
 
 def edited_questionnaire():
-    """As an administrator would edit it on the site: four questions switched off, an optional one added."""
+    """As an administrator would edit it on the site: five questions switched off (the occupied beds among them), an optional one added."""
     from app.db import tx
     with tx() as c:
-        for code in ("occ_pregnant", "occ_children", "extreme_pregnant", "extreme_children"):
+        for code in ("occ_pregnant", "occ_children", "extreme_pregnant", "extreme_children", "beds_occupied"):
             c.execute("UPDATE indicators SET active=0 WHERE code=?", (code,))
         c.execute("INSERT INTO indicators(code, grp, name_ru, name_uz, hint_ru, hint_uz, agg, sort, required) VALUES ('q_opt','extra','Необязательный вопрос','Ixtiyoriy savol','Если знаете','Bilsangiz','sum',99,0)")
 
@@ -724,7 +724,7 @@ def test_the_limit_at_a_question_comes_from_the_rules_and_the_last_question_can_
         c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('q_hints','1')")
     msg(bot, 820002, "10")
     assert "Все койки" not in last(820002)
-    for a in ["6", "8", "5", "1", "1", "5", "1", "0", "0", "1"]:
+    for a in ["6", "8", "5", "1", "1", "5", "1", "0", "0", "1", "7"]:
         msg(bot, 820002, a)
     assert "Проверьте" in last(820002) or "Отчёт" in last(820002)
     assert "Министерств" not in last(820002)                                                           # no question and no line about the message to the Ministry
@@ -778,7 +778,7 @@ def test_yes_asks_for_the_text_and_back_returns_to_the_two_buttons(bot):
 def test_cancel_and_back_under_the_question(bot):
     _to_the_last_question(bot, 701007)
     cb(bot, 701007, "nt:b")
-    assert "Вопрос 14 из 15" in last(701007)                                       # back to the last number
+    assert "Вопрос 15 из 16" in last(701007)                                       # back to the last number
     msg(bot, 701007, "6")
     cb(bot, 701007, "nt:c")
     assert "тмен" in last(701007)                                                  # cancelled

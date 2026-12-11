@@ -110,7 +110,7 @@ async function occWindow(row, d1, d2) {
   const th = ME.thresholds, v = row.values, o = v.occupancy, est = !!v.occ_estimated, has = k => v[k] != null, nz = x => x == null ? "—" : num(x);
   const dm = s => s.split("-").reverse().join(".");
   const st = o == null ? "none" : o >= th.critical ? "critical" : o >= th.elevated ? "elevated" : "normal";
-  const flu = v.beds_flu || 0, occ = v.beds_occupied || 0, hf = v.hosp_flu || 0, over = Math.max(occ - flu, 0);
+  const flu = v.beds_flu || 0, occ = v.beds_occupied || 0, hf = v.hosp_flu || 0, over = Math.max(occ - flu, 0), adm = v.occ_adm || 0, rep = Math.max(occ - adm, 0), pure = est && rep <= 0;      // pure: all of it is counted from the admissions; otherwise some facilities report the occupied beds themselves
   const share = (a, b) => b ? Math.round(1000 * a / b) / 10 : 0, w = x => clamp(x, 0, 100) + "%";
   const bar = (a, b, label, mark) => `<div class="ow-part"><div class="ow-pl"><span>${label}${mark ? ` <em class="ow-tag">${T("в расчёте")}</em>` : ""}</span><b>${nz(a)}</b></div><div class="ow-track"><i class="b-pri" style="width:${w(share(a, b))}"></i></div><div class="muted sm">${T("{p}% от общего числа", { p: num(share(a, b)) })}</div></div>`;
   const li = (k, label) => has(k) ? `<div class="ow-li"><span>${label}</span><b>${nz(v[k])}</b></div>` : "";
@@ -124,8 +124,9 @@ async function occWindow(row, d1, d2) {
   const html = fac => `<div class="ow">
     <div class="ow-head"><div><h2>${esc(rname(row.name))}</h2><div class="muted sm">${T("Загрузка коек")}${est ? " " + T(" (расч.)") : ""} · ${d1 === d2 ? dm(d1) : dm(d1) + " — " + dm(d2)}</div></div>
       <div class="ow-big ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${st === "none" ? "" : STATE[st]}</span></div></div>
-    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${est ? T("госпитализировано с гриппом и ОРВИ в последний день отчёта") : T("занято коек для гриппа и ОРВИ")}</span></div><i>÷</i>
+    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${pure ? T("госпитализировано с гриппом и ОРВИ в последний день отчёта") : T("занято коек для гриппа и ОРВИ")}</span></div><i>÷</i>
       <div class="ow-box"><b>${nz(flu)}</b><span>${T("койки для гриппа и ОРВИ")}</span></div><i>=</i><div class="ow-box res ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${T("загрузка")}</span></div></div>
+    ${est && rep > 0 ? `<p class="muted sm" style="margin:8px 0 0">${T("Из них {a} — занятые койки по данным учреждений, {b} — расчёт по поступившим с гриппом и ОРВИ ({n} учр. пока не сообщают занятые койки).", { a: nz(rep), b: nz(adm), n: v.occ_est_n || 0 })}</p>` : ""}
     ${est ? `<p class="muted sm" style="margin:8px 0 0">${T("Для периода берётся последний день отчёта каждого учреждения, а не сумма: иначе одни и те же больные считались бы несколько раз.")}</p>` : ""}
     ${over ? `<p class="ow-warn">⚠ ${T("Больше 100%: в последний день отчёта поступило больше больных, чем выделено коек для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
     <div class="ow-cards">${beds}${visits}${hosp}</div>

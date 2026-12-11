@@ -72,13 +72,13 @@ def test_the_note_and_the_hints_are_switches_in_the_settings(client):
 def test_the_preview_shows_what_the_bot_sends(client):
     from app.db import connect
     r = client.get("/api/questionnaire/preview?lang=uz").json()
-    assert r["lang"] == "uz" and len(r["items"]) == 15 and r["items"][0]["code"] == "beds_total" and "1-savol / 15" in r["items"][0]["text"] and r["items"][-1]["code"] == "__note"
+    assert r["lang"] == "uz" and len(r["items"]) == 16 and r["items"][0]["code"] == "beds_total" and "1-savol / 16" in r["items"][0]["text"] and r["items"][-1]["code"] == "__note"
     assert "Jami o‘rinlar" in r["items"][0]["text"] and "Hozir" not in r["items"][0]["text"]
     sev = next(x for x in r["items"] if x["code"] == "severe")["text"]
     assert "Ko‘pi bilan" in sev and "(2-savol)" not in sev and "…" in sev                              # a limit that comes from a rule: «not more than the answer to question N»
     client.put("/api/settings", json={"q_hints": "1", "note_enabled": "0"})
     r = client.get("/api/questionnaire/preview?lang=ru").json()
-    assert len(r["items"]) == 14 and r["items"][-1]["code"] != "__note" and "Все койки учреждения" in r["items"][0]["text"] and "Вопрос 1 из 14" in r["items"][0]["text"]
+    assert len(r["items"]) == 15 and r["items"][-1]["code"] != "__note" and "Все койки учреждения" in r["items"][0]["text"] and "Вопрос 1 из 15" in r["items"][0]["text"]
     assert client.get("/api/questionnaire/preview").status_code == 200
 
 
@@ -226,3 +226,18 @@ def test_estimated_occupancy_ignores_a_facility_without_flu_beds(client):
         c.execute("DELETE FROM report_values WHERE code='beds_occupied'")
     t = stats.aggregate(connect(), {"id": 1, "role": "super_admin", "regions": None}, "2026-02-10", "2026-02-10", "all")["all"]
     assert t["beds_occupied"] == 6 and t["occupancy"] == 30.0                 # 6 / 20, not 36 / 20
+
+
+def test_the_occupied_beds_question_is_asked_again_as_the_last_one_without_a_limit(client):
+    from app.db import connect, tx
+    from conftest import make_facility
+    c = connect()
+    q = c.execute("SELECT active, required, sort, parent_code FROM indicators WHERE code='beds_occupied'").fetchone()
+    last = c.execute("SELECT MAX(sort) FROM indicators WHERE sort < 900 AND code != 'beds_occupied'").fetchone()[0]
+    assert q["active"] == 1 and q["required"] == 1 and q["sort"] == last + 1 and q["parent_code"] == ""      # the last question of the questionnaire
+    assert not [r for r in c.execute("SELECT expr FROM rules") if "beds_occupied" in r["expr"]]                 # no rule: the occupied beds may be above the beds
+    f = make_facility(1, "Район А", "Больница 1")
+    from conftest import put_report
+    put_report(f, "2026-02-10", beds_flu=40, beds_occupied=95, hosp=100, hosp_flu=60)                          # a real figure above the beds is accepted
+    t = __import__("app.stats", fromlist=["x"]).aggregate(connect(), {"id": 1, "role": "super_admin", "regions": None}, "2026-02-10", "2026-02-10", "all")["all"]
+    assert t["beds_occupied"] == 95 and not t["occ_estimated"] and t["beds_free"] == 0                          # reported, so no estimate
