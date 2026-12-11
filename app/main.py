@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, messages as msgs, forecast, notify, people, reports, rules, stats, tg, xlsx_import
+from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, messages as msgs, forecast, notify, people, reports, rules, stats, tg, tgapp, xlsx_import
 from .db import all_settings, audit, connect, delete_facilities, delete_reports, init_db, now, now_dt, today, tx
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -30,7 +30,10 @@ async def lifespan(_app):
 
 app = FastAPI(title="Flu Monitoring", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
-OPEN_PATHS = ("/healthz", "/login")
+OPEN_PATHS = ("/healthz", "/login", "/tg")
+# the Web App of the report is opened by Telegram (inside its own window, possibly in a frame of web.telegram.org) and loads the script of Telegram; it is signed per request, not by a cookie
+TG_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
+              "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org https://telegram.org; base-uri 'self'; form-action 'self'"}
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
@@ -57,7 +60,8 @@ async def guard(request: Request, call_next):
         user = auth.user_from_token(request.cookies.get("sid"))
         request.state.user = user
         resp = None
-        if not user and path not in OPEN_PATHS and not path.startswith("/static/"):
+        tgp = path == "/tg" or path.startswith("/tg/")
+        if not user and path not in OPEN_PATHS and not tgp and not path.startswith("/static/"):
             resp = JSONResponse({"error": "Требуется вход"}, 401) if path.startswith("/api/") else RedirectResponse("/login", 303)
         if resp is None:
             token = auth.CURRENT.set(user)
@@ -65,9 +69,9 @@ async def guard(request: Request, call_next):
                 resp = await call_next(request)
             finally:
                 auth.CURRENT.reset(token)
-        for k, v in SECURITY_HEADERS.items():
+        for k, v in (TG_HEADERS if tgp else SECURITY_HEADERS).items():
             resp.headers.setdefault(k, v)
-        if path.startswith("/api/"):
+        if path.startswith("/api/") or path.startswith("/tg/api/"):
             resp.headers["Cache-Control"] = "no-store"
         elif path.startswith("/static/"):
             resp.headers["Cache-Control"] = "no-cache"
@@ -199,6 +203,14 @@ def check_scope_filters(user, f: dict) -> None:
 
 
 # ---------------------------------------------------------------- pages and login
+app.include_router(tgapp.router)
+
+
+@app.get("/tg", response_class=HTMLResponse)
+def tg_page():
+    return FileResponse(os.path.join(STATIC, "tg", "index.html"), headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
@@ -1801,6 +1813,9 @@ async def api_settings_put(request: Request):
                 bad("Язык: ru или uz")
         elif k == "org_title":
             v = v[:200]
+        elif k == "webapp_url":
+            if v and not re.fullmatch(r"https://[^\s]{4,300}", v):
+                bad("Адрес Web App: https://… (или пусто, тогда бот задаёт вопросы в чате)")
         else:
             continue
         values[k] = v

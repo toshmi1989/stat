@@ -171,6 +171,7 @@ Object.assign(window.UZ, {
   "Это отправитель сводки скорой помощи: удалить его может только главный администратор": "Bu tez yordam hisobotini yuboruvchi: uni faqat bosh administrator o‘chira oladi",
   "У человека есть доступ вне ваших регионов, удалить его может только главный администратор": "Kishining sizning viloyatlaringizdan tashqarida ruxsati bor, uni faqat bosh administrator o‘chira oladi",
   "Формат: xlsx или csv": "Format: xlsx yoki csv",
+  "Адрес Web App: https://… (или пусто, тогда бот задаёт вопросы в чате)": "Web App manzili: https://… (yoki bo‘sh — u holda bot savollarni chatda beradi)",
 });
 window.UZP.push(
   // with a number or a name inside

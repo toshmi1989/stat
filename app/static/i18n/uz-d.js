@@ -331,4 +331,5 @@ Object.assign(window.UZ, {
   "Больных в стационаре": "Statsionardagi bemorlar",
   "Реанимационные": "Reanimatsiya",
   "Всего коек в учреждениях: <b>{n}</b> — в расчёт загрузки не входят": "Muassasalardagi jami o‘rinlar: <b>{n}</b> — bandlik hisobiga kirmaydi",
+  "Адрес Web App для отчёта (https://…/tg; пусто — бот задаёт вопросы в чате)": "Hisobot Web App manzili (https://…/tg; bo‘sh bo‘lsa — bot savollarni chatda beradi)",
 })

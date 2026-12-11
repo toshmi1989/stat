@@ -251,12 +251,26 @@ _PHONE_UNKNOWN: contextvars.ContextVar = contextvars.ContextVar("phone_unknown",
 
 def main_kb(lang: str, has_access: bool) -> dict:
     """The menu. «Yordam» (help), «Mening muassasalarim» (my facilities) and «Yuborilgan hisobotlar tarixi» (history) are not drawn any more; the commands and the old buttons still work."""
-    rows = [[{"text": t(lang, "m_submit")}], [{"text": t(lang, "m_status")}, {"text": t(lang, "m_dl")}], [{"text": t(lang, "m_req")}, {"text": t(lang, "m_lang")}]]
+    app_url = webapp_url()
+    rows = [[{"text": t(lang, "m_submit"), "web_app": {"url": app_url}} if app_url and has_access else {"text": t(lang, "m_submit")}], [{"text": t(lang, "m_status")}, {"text": t(lang, "m_dl")}], [{"text": t(lang, "m_req")}, {"text": t(lang, "m_lang")}]]
     if not has_access:
         rows = [[{"text": t(lang, "m_req")}], [{"text": t(lang, "m_rights")}, {"text": t(lang, "m_lang")}]]
     if _PHONE_UNKNOWN.get():
         rows.insert(0, [{"text": t(lang, "m_phone"), "request_contact": True}])              # Telegram sends the person's own number; it links him to the facilities of the list
     return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
+
+
+def webapp_url() -> str:
+    """The address of the Web App for the daily report (setting «webapp_url», https only): when it is set the button «send the report» opens the page instead of the chat questions."""
+    try:
+        c = connect()
+        try:
+            u = (all_settings(c).get("webapp_url") or "").strip()
+        finally:
+            c.close()
+    except Exception:
+        return ""
+    return u if u.startswith("https://") else ""
 
 
 def ik(rows) -> dict:
@@ -1451,11 +1465,16 @@ def confirm(c, user, chat, d: dict, has: bool) -> None:
     if out.get("late") and out.get("created"):
         text += t(lang, "saved_late")
     if (d.get("note") or "").strip():                           # the confidential message goes to the Ministry only (a table of its own, read by the super administrator)
-        cur = c.execute("INSERT INTO ministry_messages(facility_id, report_date, tg_id, sender, text, created_at, direction) VALUES (?,?,?,?,?,?, 'in')",
-                        (d["fid"], d["date"], user["tg_id"], reports.by_tg(user)["name"], d["note"].strip()[:NOTE_MAX], now()))
-        c.execute("UPDATE ministry_messages SET thread_id=id WHERE id=?", (cur.lastrowid,))       # the first message is the root of the dialogue
+        store_note(c, d["fid"], d["date"], user, d["note"])
         text += "\n\n" + t(lang, "note_sent")
     tg.send(chat, text, main_kb(lang, True))
+
+
+def store_note(c, fid: int, d: str, user, note: str) -> None:
+    """The confidential message of a person to the Ministry (it comes with a report, from the chat or from the Web App)."""
+    cur = c.execute("INSERT INTO ministry_messages(facility_id, report_date, tg_id, sender, text, created_at, direction) VALUES (?,?,?,?,?,?, 'in')",
+                    (fid, d, user["tg_id"], reports.by_tg(user)["name"], note.strip()[:NOTE_MAX], now()))
+    c.execute("UPDATE ministry_messages SET thread_id=id WHERE id=?", (cur.lastrowid,))       # the first message is the root of the dialogue
 
 
 def show_report(c, user, chat, rid: int) -> None:
