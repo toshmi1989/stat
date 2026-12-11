@@ -128,7 +128,7 @@ async function occWindow(row, d1, d2) {
       <div class="ow-box"><b>${nz(flu)}</b><span>${T("койки для гриппа и ОРВИ")}</span></div><i>=</i><div class="ow-box res ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${T("загрузка")}</span></div></div>
     ${over ? `<p class="ow-warn">⚠ ${T("Больше 100%: за период поступило больше больных, чем выделено коек для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
     <div class="ow-cards">${beds}${visits}${hosp}</div>
-    <details class="ow-more"><summary>${T("Учреждения региона по загрузке")}</summary>${fac}</details>
+    <details class="ow-more" open><summary>${T("Учреждения региона по загрузке")}</summary>${fac}</details>
     ${est && hf > occ ? `<details class="ow-more"><summary>${T("Почему в расчёте {a}, а не {b}", { a: nz(occ), b: nz(hf) })}</summary><p class="muted sm">${T("В расчёт вошло {a} из {b} госпитализированных с гриппом и ОРВИ: не берутся учреждения, у которых не указаны койки для гриппа и ОРВИ, и те, которые сами сообщают занятые койки.", { a: nz(occ), b: nz(hf) })}</p></details>` : ""}
     <div class="ow-foot"><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div>
       <div class="muted sm">${T("Учреждений сдали отчёт: {a} из {b}", { a: row.reported, b: row.facilities })}${est ? " · " + T("Предупреждения по расчётной загрузке не рассылаются.") : ""}</div></div>
