@@ -55,7 +55,7 @@ function tileTip(r, th) {
   L.push(T("Всего коек: {a}, из них для гриппа и ОРВИ: {b}", { a: nz(v.beds_total), b: nz(v.beds_flu) }));
   L.push(T("Госпитализировано за период: {a}, из них с гриппом и ОРВИ: {b}", { a: nz(v.hosp), b: nz(v.hosp_flu) }));
   if (o != null) {
-    L.push(v.occ_estimated ? T("Занято: {a} (расчёт: поступившие − выписанные)", { a: nz(v.beds_occupied) }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
+    L.push(v.occ_est > 0 && v.occ_rep > 0 ? T("Занято: {a} (по данным учреждений {r}, расчёт {e})", { a: nz(v.beds_occupied), r: nz(v.occ_rep), e: nz(v.occ_est) }) : v.occ_est > 0 ? T("Занято (расч.): {a} (выписанные в день × {n} дн.)", { a: nz(v.beds_occupied), n: th.stay_days }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
     L.push(T("Загрузка = {a} ÷ {b} = {p}%", { a: nz(v.beds_occupied), b: nz(v.beds_flu), p: num(o) }));
     if (o > 100) L.push(T("Больше 100%: расчётно занято больше коек, чем выделено для гриппа и ОРВИ."));
   }
@@ -110,7 +110,7 @@ async function occWindow(row, d1, d2) {
   const th = ME.thresholds, v = row.values, o = v.occupancy, est = !!v.occ_estimated, has = k => v[k] != null, nz = x => x == null ? "—" : num(x);
   const dm = s => s.split("-").reverse().join(".");
   const st = o == null ? "none" : o >= th.critical ? "critical" : o >= th.elevated ? "elevated" : "normal";
-  const flu = v.beds_flu || 0, occ = v.beds_occupied || 0, hf = v.hosp_flu || 0, over = Math.max(occ - flu, 0), adm = v.occ_adm || 0, rep = Math.max(occ - adm, 0), pure = est && rep <= 0;      // pure: all of it is counted from the admissions; otherwise some facilities report the occupied beds themselves
+  const flu = v.beds_flu || 0, occ = v.beds_occupied || 0, hf = v.hosp_flu || 0, over = Math.max(occ - flu, 0), adm = v.occ_est || 0, rep = v.occ_rep || 0, pure = est && rep <= 0;      // pure: all of it is counted from the discharges; otherwise some facilities report the occupied beds themselves
   const share = (a, b) => b ? Math.round(1000 * a / b) / 10 : 0, w = x => clamp(x, 0, 100) + "%";
   const bar = (a, b, label, mark) => `<div class="ow-part"><div class="ow-pl"><span>${label}${mark ? ` <em class="ow-tag">${T("в расчёте")}</em>` : ""}</span><b>${nz(a)}</b></div><div class="ow-track"><i class="b-pri" style="width:${w(share(a, b))}"></i></div><div class="muted sm">${T("{p}% от общего числа", { p: num(share(a, b)) })}</div></div>`;
   const li = (k, label) => has(k) ? `<div class="ow-li"><span>${label}</span><b>${nz(v[k])}</b></div>` : "";
@@ -124,10 +124,10 @@ async function occWindow(row, d1, d2) {
   const html = fac => `<div class="ow">
     <div class="ow-head"><div><h2>${esc(rname(row.name))}</h2><div class="muted sm">${T("Загрузка коек")}${est ? " " + T(" (расч.)") : ""} · ${d1 === d2 ? dm(d1) : dm(d1) + " — " + dm(d2)}</div></div>
       <div class="ow-big ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${st === "none" ? "" : STATE[st]}</span></div></div>
-    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${pure ? T("расчётно занято (поступившие − выписанные)") : T("занято коек для гриппа и ОРВИ")}</span></div><i>÷</i>
+    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${pure ? T("расчётно занято (выписанные в день × срок лечения)") : T("занято коек для гриппа и ОРВИ")}</span></div><i>÷</i>
       <div class="ow-box"><b>${nz(flu)}</b><span>${T("койки для гриппа и ОРВИ")}</span></div><i>=</i><div class="ow-box res ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${T("загрузка")}</span></div></div>
-    ${est && rep > 0 ? `<p class="muted sm" style="margin:8px 0 0">${T("Из них {a} — занятые койки по данным учреждений, {b} — расчёт по поступившим с гриппом и ОРВИ ({n} учр. пока не сообщают занятые койки).", { a: nz(rep), b: nz(adm), n: v.occ_est_n || 0 })}</p>` : ""}
-    ${est ? `<p class="muted sm" style="margin:8px 0 0">${T("Расчёт: занято = занято накануне + поступившие с гриппом и ОРВИ − выписанные. Пока учреждение не сообщило занятые койки, начальный остаток считается нулевым, и цифра занижена; после его ответа расчёт идёт от этой цифры и сам уточняет долю выписанных с гриппом.")}</p>` : ""}
+    ${est && rep > 0 ? `<p class="muted sm" style="margin:8px 0 0">${T("Из них {a} — занятые койки по данным учреждений, {b} — расчёт по выпискам ({n} учр. пока не сообщают занятые койки).", { a: nz(rep), b: nz(adm), n: v.occ_est_n || 0 })}</p>` : ""}
+    ${est ? `<p class="muted sm" style="margin:8px 0 0">${T("Расчёт: занято = выписанные в день с гриппом и ОРВИ (среднее за 7 дней) × средний срок лечения ({n} дн.). Доля гриппа среди выписанных берётся по поступившим. Когда учреждение внесёт занятые койки, берётся его цифра.", { n: th.stay_days })}</p>` : ""}
     ${over ? `<p class="ow-warn">⚠ ${T("Больше 100%: расчётно занято больше коек, чем выделено для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
     <div class="ow-cards">${beds}${visits}${hosp}</div>
     <details class="ow-more" open><summary>${T("Учреждения региона по загрузке")}</summary>${fac}</details>
