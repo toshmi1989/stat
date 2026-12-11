@@ -106,7 +106,7 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
         ft = facility_totals(inside, inds)
         add(groups[key], ft, inds)
         n[key] += 1
-        est = occupied_estimate(days, max(inside), stay) if "beds_occupied" not in ft else None
+        est = occupied_estimate(days, max(inside), stay) if "beds_occupied" not in ft and ft.get("beds_flu") else None      # only where the beds for flu and ARVI are known: admissions of a facility without them would inflate the share
         if est is not None:                                   # nobody reported the occupied beds of this facility: they are counted from the admissions
             g = groups[key]
             g["beds_occupied"] = g.get("beds_occupied", 0) + est

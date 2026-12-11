@@ -210,3 +210,17 @@ def test_children_beds_question_is_added_after_the_flu_beds_on_an_existing_datab
     assert ch["parent_code"] == "beds_flu" and ch["name_uz"] == "Shundan nechtasi bolalar uchun" and ch["required"] == 1 and ch["short_uz"]
     assert connect().execute("SELECT COUNT(*) FROM rules WHERE expr='beds_children <= beds_flu'").fetchone()[0] == 1
     assert len({r["sort"] for r in connect().execute("SELECT sort FROM indicators WHERE sort<900")}) == len(rows)           # no two questions share a place
+
+
+def test_estimated_occupancy_ignores_a_facility_without_flu_beds(client):
+    from conftest import make_facility, put_report
+    from app import stats
+    from app.db import connect, tx
+    f = make_facility(1, "Район А", "Больница 1")
+    g = make_facility(1, "Район А", "Больница 2")
+    put_report(f, "2026-02-10", hosp=6, hosp_flu=6, beds_flu=20)
+    put_report(g, "2026-02-10", hosp=30, hosp_flu=30, beds_flu=0, beds_children=0)                                # admissions, but the beds for flu and ARVI are not known
+    with tx() as c:
+        c.execute("DELETE FROM report_values WHERE code='beds_occupied'")
+    t = stats.aggregate(connect(), {"id": 1, "role": "super_admin", "regions": None}, "2026-02-10", "2026-02-10", "all")["all"]
+    assert t["beds_occupied"] == 6 and t["occupancy"] == 30.0                 # 6 / 20, not 36 / 20
