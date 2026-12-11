@@ -130,7 +130,10 @@ async def start(request: Request):
         lang = u["lang"] if u["lang"] in ("ru", "uz") else "uz"
         st = all_settings(c)
         facs = facilities_of(c, u["tg_id"], lang)
-        return {"lang": lang, "name": " ".join(x for x in (u["first_name"], u["last_name"]) if x), "facilities": facs, "questions": questions(c, lang),
+        cur = reports.pinned(c, u["tg_id"])                                   # the facility of the person: the page opens it at once
+        if not cur and len(facs) == 1:
+            cur = facs[0]["id"]
+        return {"current": cur or 0, "lang": lang, "name": " ".join(x for x in (u["first_name"], u["last_name"]) if x), "facilities": facs, "questions": questions(c, lang),
                 "dates": [d.isoformat() for d in reports.allowed_dates(st)], "today": today().isoformat(),
                 "note": {"enabled": st["note_enabled"] == "1", "max": bot.NOTE_MAX}, "ems": bool(ems.user_regions(c, u["tg_id"]))}
     return _call(request, body, fn)
@@ -149,7 +152,8 @@ async def form(request: Request):
             raise reports.ReportError("У вас нет прав отправлять отчёт за это учреждение", 403)
         dd = reports.parse_date(d)
         rep = reports.find(c, fid, d)
-        out = {"exists": False, "can_edit": True, "values": {}, "prev": {}, "prev_date": "", "returned": ""}
+        pin = reports.pin(c, u["tg_id"], fid)                                 # picking the facility makes it the person's own: opened at once next time, reminders come for it
+        out = {"pin": {"changed": pin["changed"], "via_region": pin["via_region"]}, "exists": False, "can_edit": True, "values": {}, "prev": {}, "prev_date": "", "returned": ""}
         if rep is None and dd not in reports.allowed_dates(st):
             dates = reports.allowed_dates(st)
             raise reports.ReportError(f"За эту дату отчёт отправить нельзя: можно с {dates[-1].isoformat()} по {dates[0].isoformat()}", 422)

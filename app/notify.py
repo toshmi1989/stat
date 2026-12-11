@@ -23,20 +23,26 @@ def _log(c, kind, tg_id, day, slot, ok, detail="") -> None:
     c.commit()
 
 
-def unsent_by_person(c, d: str, st: dict) -> dict:
-    """{tg_id: [facility rows]} — active responsible people with the facilities that have no (or a returned) report for the date."""
+def unsent_by_person(c, d: str, st: dict, regional: bool = False) -> dict:
+    """{tg_id: [facility rows]} — active responsible people with the facilities that have no (or a returned) report for the date.
+    The facility a person picked in the bot / the Web App is «theirs»: a person with the access to a whole region is reminded about that facility only, not about every facility of the region
+    (regional=True gives the old picture: the whole region, for the messages to the heads of regions). A person who has picked nothing yet is reminded about the region, as before."""
     out: dict = {}
     for r in c.execute("""SELECT a.tg_id, f.id AS fid, f.name_ru, f.name_uz, u.lang FROM assignments a JOIN tg_users u ON u.tg_id=a.tg_id JOIN facilities f ON f.id=a.facility_id
                           JOIN districts dd ON dd.id=f.district_id JOIN regions r ON r.id=dd.region_id
                           LEFT JOIN reports rep ON rep.facility_id=f.id AND rep.report_date=?
                           WHERE a.active=1 AND u.active=1 AND f.active=1 AND dd.active=1 AND r.active=1 AND (rep.id IS NULL OR rep.status='returned') ORDER BY f.name_ru""", (d,)):
         out.setdefault(r["tg_id"], []).append(r)
-    # access to a whole region: every facility of the region that has not reported
+    pins = {} if regional else {u["tg_id"]: u["facility_id"] for u in c.execute("SELECT tg_id, facility_id FROM tg_users WHERE active=1 AND facility_id IS NOT NULL")
+                                if reports.access(c, u["tg_id"], u["facility_id"])}
+    # access to a whole region: every facility of the region that has not reported (only the picked one, if the person has picked one)
     seen = {(tid, r["fid"]) for tid, rows in out.items() for r in rows}
     for r in c.execute("""SELECT ra.tg_id, f.id AS fid, f.name_ru, f.name_uz, u.lang FROM region_access ra JOIN tg_users u ON u.tg_id=ra.tg_id JOIN regions r ON r.id=ra.region_id
                           JOIN districts dd ON dd.region_id=r.id JOIN facilities f ON f.district_id=dd.id
                           LEFT JOIN reports rep ON rep.facility_id=f.id AND rep.report_date=?
                           WHERE ra.active=1 AND u.active=1 AND f.active=1 AND dd.active=1 AND r.active=1 AND (rep.id IS NULL OR rep.status='returned') ORDER BY f.name_ru""", (d,)):
+        if r["tg_id"] in pins and pins[r["tg_id"]] != r["fid"]:
+            continue
         if (r["tg_id"], r["fid"]) not in seen:
             out.setdefault(r["tg_id"], []).append(r)
     return out

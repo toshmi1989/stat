@@ -3,7 +3,7 @@ It is sent in the background at a gentle pace (Telegram allows about 30 messages
 import threading
 import time
 
-from . import auth, bot, notify, tg
+from . import auth, bot, notify, reports, tg
 from .db import all_settings, audit, connect, now, today, tx
 
 MAX_LEN = 3500
@@ -81,8 +81,11 @@ def recipients(c, user, spec: dict) -> list[dict]:
         who, args = f"({head_in} OR {resp})", rg + rg + rg
     rows = c.execute(f"SELECT u.tg_id, u.lang, u.first_name, u.last_name, u.username FROM tg_users u WHERE u.active=1 AND {who} ORDER BY u.first_name, u.last_name", args).fetchall()
     if sp["report"] != "any":
-        owe = notify.unsent_by_person(c, today().isoformat(), all_settings(c))     # who still owes today's report (a returned one counts as not sent)
-        rows = [r for r in rows if (r["tg_id"] in owe) == (sp["report"] == "unsent")]
+        day, st = today().isoformat(), all_settings(c)
+        owe = notify.unsent_by_person(c, day, st)                  # who still owes today's report (a returned one counts as not sent): by the facility the person picked, else by the region
+        owe_region = notify.unsent_by_person(c, day, st, regional=True)
+        heads = {r["tg_id"] for r in c.execute(f"SELECT u.tg_id FROM tg_users u WHERE u.active=1 AND {head_any}")}      # the heads are told about the whole region, whatever facility they report for
+        rows = [r for r in rows if ((r["tg_id"] in (owe_region if r["tg_id"] in heads else owe)) == (sp["report"] == "unsent"))]
     return [{"tg_id": r["tg_id"], "lang": r["lang"] or "uz", "name": " ".join(x for x in (r["first_name"], r["last_name"]) if x) or r["username"] or r["tg_id"]} for r in rows]
 
 
@@ -120,14 +123,16 @@ def personalize(c, text: str, tg_id: str, lang: str, d: str | None = None, st: d
     nmr = lambda f: bot.esc(bot.nm({"name_ru": f["rname_ru"], "name_uz": f["rname_uz"]}, lang))
     lab = LBL[lang]
     regions = list(dict.fromkeys(nmr(f) for f in (reg or own)))
-    base = list(own) or list(reg)                                       # the facilities the person answers for: his own, or (access to a region only) those of the region
+    pin = scope.get(reports.pinned(c, tg_id))
+    mine = list(own) or ([pin] if pin else [])                          # the facilities the person answers for: his own, or the one he picked (access to a region only)
+    base = mine or list(reg)                                            # …or, if he picked nothing yet, those of the region
     shown = [f for f in base if f["id"] not in sent_ids] or base         # a reminder is about the ones that have not sent (about all of them when everything is sent)
     own_names = [nmf(f) for f in shown]
     contacts = bot.contact_lines(c, [f["id"] for f in unsent[:LIST_MAX]]) if reg else {}
     lines = [f"{k}. {nmf(f)}" + (f" — {contacts[f['id']]}" if f["id"] in contacts else "") for k, f in enumerate(unsent[:LIST_MAX], 1)]
     if len(unsent) > LIST_MAX:
         lines.append(lab["more"].format(n=len(unsent) - LIST_MAX))
-    status = [f"• {nmf(f)} — {lab['sent'] if f['id'] in sent_ids else lab['none']}" for f in own]
+    status = [f"• {nmf(f)} — {lab['sent'] if f['id'] in sent_ids else lab['none']}" for f in mine]
     deadline = st.get("deadline_time", "18:00")
     vals = {"name": bot.esc(name), "date": f"{d[8:10]}.{d[5:7]}.{d[:4]}", "deadline": deadline, "region": ", ".join(regions), "facility": (", ".join(own_names[:3]) + (f" (+{len(own_names) - 3})" if len(own_names) > 3 else "")) or ", ".join(regions) or "—",
             "sent": str(len(sent_ids)), "total": str(len(ids)), "unsent": str(len(unsent)), "percent": str(round(100 * len(sent_ids) / len(ids))) if ids else "0",

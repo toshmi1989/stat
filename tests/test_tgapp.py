@@ -176,3 +176,48 @@ def test_the_button_of_the_bot_opens_the_page_when_the_address_is_set(client, en
     assert kb[0][0]["web_app"] == {"url": "https://flu.example.uz/tg"} and "web_app" not in str(bot.main_kb("ru", False))     # a person without access gets no such button
     assert client.put("/api/settings", json={"webapp_url": ""}).status_code == 200
     assert "web_app" not in str(bot.main_kb("ru", True))
+
+
+def test_the_facility_picked_is_pinned_to_the_person_opened_next_time_and_gets_the_reminders(web):
+    from app import broadcast, notify, people
+    from app.db import all_settings, today, tx
+    a, b, c3 = make_facility(1, "Район А", "А1"), make_facility(1, "Район Б", "Б1"), make_facility(1, "Район В", "В1")
+    with tx() as c:
+        for uid in (930, 931):
+            people.add_tg_user(c, str(BASE + uid), "Региональный")
+            c.execute("INSERT INTO region_access(tg_id, region_id, kind, active, created_at) VALUES (?, 1, 'primary', 1, datetime('now'))", (str(BASE + uid),))
+    d = today().isoformat()
+    assert call(web, "start", 930).json()["current"] == 0                                 # nothing picked yet: the page shows the list
+    pin = call(web, "form", 930, facility_id=a, date=d).json()["pin"]
+    assert pin == {"changed": True, "via_region": True}
+    assert call(web, "form", 930, facility_id=a, date=d).json()["pin"]["changed"] is False
+    assert call(web, "start", 930).json()["current"] == a                                 # the next visit opens it at once; the others are still in the list
+    assert len(call(web, "start", 930).json()["facilities"]) == 3
+    with tx() as c:
+        st = all_settings(c)
+        owe = notify.unsent_by_person(c, d, st)
+        assert [f["fid"] for f in owe[str(BASE + 930)]] == [a]                            # reminded about the picked facility only…
+        assert sorted(f["fid"] for f in owe[str(BASE + 931)]) == sorted([a, b, c3])       # …and the one who picked nothing, as before, about the region
+        assert len(notify.unsent_by_person(c, d, st, regional=True)[str(BASE + 930)]) == 3
+        who = lambda: {r["tg_id"] for r in broadcast.recipients(c, {"id": 1, "role": "super_admin", "regions": None}, {"roles": "responsibles", "report": "unsent"})}
+        assert str(BASE + 930) in who()
+    assert call(web, "submit", 930, facility_id=a, date=d, values=FULL).status_code == 200
+    with tx() as c:                                                                       # his facility has reported: no more reminders, though the region still owes
+        assert str(BASE + 930) not in notify.unsent_by_person(c, d, all_settings(c))
+        assert str(BASE + 930) not in {r["tg_id"] for r in broadcast.recipients(c, {"id": 1, "role": "super_admin", "regions": None}, {"roles": "responsibles", "report": "unsent"})}
+        assert str(BASE + 931) in {r["tg_id"] for r in broadcast.recipients(c, {"id": 1, "role": "super_admin", "regions": None}, {"roles": "responsibles", "report": "unsent"})}
+    assert call(web, "form", 930, facility_id=b, date=d).json()["pin"]["changed"] is True   # a different choice moves the pin
+    assert call(web, "start", 930).json()["current"] == b
+    assert call(web, "form", 930, facility_id=999, date=d).status_code == 403             # no right: nothing is pinned
+    assert call(web, "start", 930).json()["current"] == b
+
+
+def test_a_person_with_one_facility_opens_it_at_once_and_a_lost_right_drops_the_pin(web):
+    from app.db import today, tx
+    a = make_facility(1, "Район А", "А1")
+    person(940, a)
+    assert call(web, "start", 940).json()["current"] == a
+    with tx() as c:
+        c.execute("UPDATE assignments SET active=0 WHERE tg_id=?", (str(BASE + 940),))
+        c.execute("UPDATE tg_users SET facility_id=? WHERE tg_id=?", (a, str(BASE + 940)))
+    assert call(web, "start", 940).json()["facilities"] == []                             # no right any more: nothing is opened for him

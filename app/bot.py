@@ -857,6 +857,7 @@ def pick_facility(c, user, chat, fid: int, message_id=None) -> None:
     st = all_settings(c)
     if not reports.access(c, user["tg_id"], fid):
         return tg.send(chat, t(lang, "fail", msg="У вас нет прав отправлять отчёт за это учреждение"))
+    reports.pin(c, user["tg_id"], fid)                                  # the facility the person picked becomes «theirs»: the reminders come for it
     f = reports.facility_info(c, fid)
     now_d = today()
     sent_today = reports.find(c, fid, now_d.isoformat()) is not None
