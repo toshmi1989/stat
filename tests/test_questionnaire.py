@@ -170,27 +170,27 @@ def test_the_sheet_for_the_heads_shows_who_sent_the_reports(client):
     assert len(one._charts) == 3                                                                      # one day: the ring instead of the course by days
 
 
-def test_occupancy_is_counted_from_the_admissions_when_the_occupied_beds_are_not_reported(client):
+def test_occupancy_is_counted_from_the_admissions_of_the_chosen_period(client):
     from conftest import make_facility, put_report
     from app import stats
     from app.db import connect, tx
     f = make_facility(1, "Район А", "Больница 1")
     g = make_facility(1, "Район А", "Больница 2")
-    for d, h in (("2026-02-03", 9), ("2026-02-05", 3), ("2026-02-07", 4), ("2026-02-09", 2), ("2026-02-10", 5)):          # five days of the average stay: from 02-06 to 02-10
-        put_report(f, d, hosp_flu=h, beds_flu=40)
+    for d, h in (("2026-02-03", 9), ("2026-02-05", 3), ("2026-02-07", 4), ("2026-02-09", 2), ("2026-02-10", 5)):
+        put_report(f, d, hosp=h, hosp_flu=h, beds_flu=40)
     put_report(g, "2026-02-10", hosp_flu=1, beds_flu=10, beds_occupied=7)                                              # this one reports the occupied beds itself
     with tx() as c:
         c.execute("DELETE FROM report_values WHERE code='beds_occupied' AND report_id IN (SELECT id FROM reports WHERE facility_id=?)", (f,))
     c = connect()
     user = {"id": 1, "role": "super_admin", "regions": None}
     t = stats.aggregate(c, user, "2026-02-10", "2026-02-10", "all")["all"]
-    assert t["beds_occupied"] == 4 + 2 + 5 + 7 and t["occ_estimated"] is True                                        # 4+2+5 admitted in the last 5 days, and the reported 7
-    assert t["occupancy"] == round(100 * 18 / 50, 1)
+    assert t["beds_occupied"] == 5 + 7 and t["occ_estimated"] is True                                                # only the admissions of the chosen day, no days before it, no guessed stay
+    assert t["occupancy"] == round(100 * 12 / 50, 1)
+    w = stats.aggregate(c, user, "2026-02-05", "2026-02-10", "all")["all"]
+    assert w["beds_occupied"] == 3 + 4 + 2 + 5 + 7                                                                   # a week: the admissions of the whole week
     one = stats.aggregate(c, user, "2026-02-10", "2026-02-10", "facility")[g]
     assert one["beds_occupied"] == 7 and not one["occ_estimated"]                                                    # a reported figure is never replaced
-    assert client.get("/api/me").json()["thresholds"]["stay_days"] == 5
-    client.put("/api/settings", json={"stay_days": "3"})
-    assert stats.aggregate(connect(), user, "2026-02-10", "2026-02-10", "all")["all"]["beds_occupied"] == 2 + 5 + 7
+    assert "stay_days" not in client.get("/api/me").json()["thresholds"]
     assert not [a for a in client.get("/api/alerts").json()["items"] if a["kind"] in ("occupancy", "facility_occupancy")]   # an estimate gives no alarm
 
 
