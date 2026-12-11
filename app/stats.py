@@ -95,6 +95,7 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
             g = groups[key]
             g["beds_occupied"] = g.get("beds_occupied", 0) + est
             g["occ_est_n"] = g.get("occ_est_n", 0) + 1
+            g["occ_adm"] = g.get("occ_adm", 0) + est
     for k, t in groups.items():
         derive(t)
         t["reported"] = n[k]

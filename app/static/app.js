@@ -166,7 +166,7 @@ async function dashboard(silent) {
       <div class="card vcard"><h3>${T("Поступили и выписаны")}</h3>${flowCard(t.hosp, t.disch)}</div></div></div>
     <div id="alerts" data-keep></div>
     <div id="emscard" data-keep></div>
-    ${NO_OCC ? rankCard : `<div class="grid2"><div class="card"><h2>${OCC_EST ? T("Нагрузка по регионам (расч.)") : T("Нагрузка по регионам")} ${infoBtn("ib-tiles")}</h2><div class="infobox" id="ib-tiles" hidden>${occRule(OCC_EST, t)}</div><p class="muted sm" style="margin:0 0 8px">${T("% — доля занятых коек из выделенных для гриппа и ОРВИ")}</p><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div>${rankCard}</div>`}
+    ${NO_OCC ? rankCard : `<div class="grid2"><div class="card"><h2>${OCC_EST ? T("Нагрузка по регионам (расч.)") : T("Нагрузка по регионам")} ${infoBtn("ib-tiles")}</h2><div class="infobox" id="ib-tiles" hidden>${occRule(OCC_EST, t)}</div><p class="muted sm" style="margin:0 0 8px">${T("% — доля занятых коек из выделенных для гриппа и ОРВИ. Нажмите на плитку — подробный расчёт.")}</p><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div>${rankCard}</div>`}
     <div class="card"><div class="row"><h2>${T("Регионы")}</h2><div class="seg" id="rt-v"><button data-v="data" class="${RT_VIEW === "data" ? "on" : ""}">${T("Показатели")}</button><button data-v="sum" class="${RT_VIEW === "sum" ? "on" : ""}">${T("Сводка")}</button><button data-v="ems" class="${RT_VIEW === "ems" ? "on" : ""}">🚑 ${T("Скорая")}</button></div><input id="rt-q" placeholder="${T("Поиск")}" class="right"></div><div class="scroll-x" id="rt" data-keep></div></div>
     <div class="grid2"><div class="card"><h3>${T("Динамика")}</h3><div class="lbl">${T("Показатель")}</div><div class="chips" id="dyn-m" data-keep></div><div class="lbl">${T("Сравнить регионы")} <span class="muted">${T("(до 5)")}</span></div><div class="chips" id="dyn-r" data-keep></div><div id="dyn" data-keep></div></div>
     <div class="card"><h3>${T("Госпитализации и выписки")}</h3><div id="hd" data-keep></div></div></div>
@@ -197,7 +197,8 @@ async function loadViz(d1, d2, silent) {
     if ($("#tiles")) H($("#tiles"), silent).innerHTML = heatTiles(r.rows.slice().sort((a, b) => (b.values.occupancy ?? -1) - (a.values.occupancy ?? -1)), th);
     H($("#rank"), silent).innerHTML = rankBars(r.rows, "visits");
     const pick = rid => { F.region_id = rid; F.district_id = F.facility_id = ""; dashboard(); };
-    document.querySelectorAll("#tiles .tile, #rank .rk").forEach(el => el.onclick = () => pick(el.dataset.rid));
+    document.querySelectorAll("#rank .rk").forEach(el => el.onclick = () => pick(el.dataset.rid));
+    document.querySelectorAll("#tiles .tile").forEach(el => el.onclick = () => { const row = r.rows.find(x => String(x.id) === el.dataset.rid); if (row) occWindow(row, d1, d2); });      // a tile opens the explanation of its figure; the ranking still filters the page
     bindMap(r.rows, th, pick, silent);
   } catch (e) { fail(e); }
 }
