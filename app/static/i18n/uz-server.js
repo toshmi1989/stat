@@ -129,7 +129,7 @@ Object.assign(window.UZ, {
   "Все выбранные": "Tanlanganlarning barchasi",
   // forecast
   "Линейный тренд (метод наименьших квадратов) по последним дням с данными; значения не ниже нуля": "Ma’lumotli so‘nggi kunlar bo‘yicha chiziqli trend (eng kichik kvadratlar usuli); qiymatlar noldan past emas",
-  "Занятые койки сегодня + прогноз госпитализаций − прогноз выписок за каждый следующий день": "Bugungi band o‘rinlar + yotqizilganlar prognozi − har bir keyingi kun uchun chiqarilganlar prognozi",
+  "Тенденция числа больных, находящихся в стационаре, за последние дни": "So‘nggi kunlarda statsionardagi bemorlar sonining tendensiyasi",
   "Низкая: данных меньше 5 дней": "Past: ma’lumot 5 kundan kam",
   "Низкая: данных недостаточно для прогноза": "Past: prognoz uchun ma’lumot yetarli emas",
   "Укажите решение: выполнено или отклонено": "Qarorni ko‘rsating: bajarildi yoki rad etildi",
@@ -171,6 +171,7 @@ Object.assign(window.UZ, {
   "Это отправитель сводки скорой помощи: удалить его может только главный администратор": "Bu tez yordam hisobotini yuboruvchi: uni faqat bosh administrator o‘chira oladi",
   "У человека есть доступ вне ваших регионов, удалить его может только главный администратор": "Kishining sizning viloyatlaringizdan tashqarida ruxsati bor, uni faqat bosh administrator o‘chira oladi",
   "Формат: xlsx или csv": "Format: xlsx yoki csv",
+  "Адрес Web App: https://… (или пусто, тогда бот задаёт вопросы в чате)": "Web App manzili: https://… (yoki bo‘sh — u holda bot savollarni chatda beradi)",
 });
 window.UZP.push(
   // with a number or a name inside

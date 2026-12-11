@@ -5,20 +5,17 @@ let ME = null, META = null, DEB = null;
 // the names from the database: a region by its Russian name or an object with name_ru / name_uz, in the language of the interface (the Uzbek one when there is one)
 const rname = s => LANG === "uz" && META && (META.regions || []).some(r => r.name_ru === s && r.name_uz) ? META.regions.find(r => r.name_ru === s).name_uz : s;
 const nm = o => (LANG === "uz" && o.name_uz) || o.name_ru || o.name || "";
-const NAMES = { beds_total: T("Всего коек"), occ_pregnant: T("Госпитализированы: беременные"), occ_children: T("Госпитализированы: дети"), extreme_pregnant: T("Крайне тяжёлые: беременные"), extreme_children: T("Крайне тяжёлые: дети"), visits: T("Обращения"), severe: T("Тяжёлые"), extreme: T("Крайне тяжёлые"), hosp: T("Госпитализации"), disch: T("Выписки"), beds_occupied: T("Занято коек"), occupancy: T("Загрузка, %"), beds_free: T("Свободно коек"), beds_flu: T("Коек для гриппа и ОРВИ") };
+const NAMES = { beds_total: T("Всего коек"), beds_icu: T("Реанимационные койки"), extreme_pregnant: T("Крайне тяжёлые: беременные"), extreme_children: T("Крайне тяжёлые: дети"), visits: T("Обращения"), visits_flu: T("Обращения: грипп и ОРВИ"), visits_flu_inp: T("Госпитализированы"), severe: T("Тяжёлые"), moderate: T("Средней тяжести"), extreme: T("Крайне тяжёлые"), disch: T("Выписки"), beds_occupied: T("В стационаре"), occupancy: T("Загрузка, %"), beds_free: T("Свободно коек"), beds_vacant: T("Свободно коек"), beds_flu: T("Коек для гриппа и ОРВИ") };
 // the short name of a question (the head of a column): the one written on the site, else the full name
 const indShort = i => LANG === "uz" ? (i.short_uz || i.name_uz || i.short_ru || i.name_ru) : (i.short_ru || i.name_ru);
 const labelOf = code => { const i = (META.indicators || []).find(x => x.code === code); return i ? indShort(i) : (NAMES[code] || code); };
 const infoBtn = id => `<button type="button" class="info-btn" data-info="${id}" title="${esc(T("Как считается"))}" aria-label="${esc(T("Как считается"))}">ⓘ</button>`;
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest(".info-btn"); if (!b) return; const box = document.getElementById(b.dataset.info); if (box) box.hidden = !box.hidden; });
-const stayOf = v => ({ days: (v && v.stay_used) || ME.thresholds.stay_days, auto: !!(v && v.stay_auto), n: (v && v.stay_n) || 0 });      // the stay the estimate was counted with (the server says where it comes from)
-const stayText = si => si.auto ? T("{d} дн. (рассчитан автоматически по {n} учр., внёсшим занятые койки)", { d: num(si.days), n: si.n }) : T("{d} дн. (задан в настройках)", { d: num(si.days) });
-const occRule = (est, t, sv) => `<b>${T("Загрузка = занято ÷ койки для гриппа и ОРВИ")}</b><br>` +      // the rule of the occupancy, said in words (with the real figures when they are known)
-  T("Койки — только выделенные для гриппа и ОРВИ, а не весь коечный фонд.") + " " +
-  (est ? T("Занято (расч.) — выписанные в день с гриппом и ОРВИ × средний срок лечения: {s}. Учреждения пока не сообщают занятые койки. Доля гриппа среди выписанных берётся по поступившим. Как только учреждение внесёт занятые койки, берётся его цифра, а срок лечения уточняется по ответам учреждений.", { s: stayText(stayOf(sv)) }) : T("Занято — койки, занятые больными гриппом и ОРВИ, по данным учреждений.")) +
+const occRule = t => `<b>${T("Загрузка = больные в стационаре ÷ койки для гриппа и ОРВИ")}</b><br>` +      // the rule of the occupancy, said in words (with the real figures when they are known)
+  T("Больные — все лежащие в стационаре с гриппом и ОРВИ на конец отчётного дня (а не только поступившие за день). Койки — только выделенные для гриппа и ОРВИ, а не весь коечный фонд.") +
   (t && t.beds_flu ? `<br>${T("Сейчас: {a} ÷ {b} = {p}%", { a: num(t.beds_occupied), b: num(t.beds_flu), p: num(t.occupancy) })}` : "") +
-  (t && t.beds_total != null ? `<br><span class="muted">${T("В расчёт не входят: всего коек ({a}) и все госпитализации ({b}), в том числе не по гриппу и ОРВИ.", { a: num(t.beds_total), b: num(t.hosp) })}</span>` : "");
-const occTip = (est, sv) => T("Загрузка = занято ÷ койки для гриппа и ОРВИ") + ". " + (est ? T("Занято (расч.) — выписанные в день с гриппом и ОРВИ × {n} дн. (средний срок лечения).", { n: num(stayOf(sv).days) }) : T("Занято — койки, занятые больными гриппом и ОРВИ.")) + " " + T("Всего коек и все госпитализации не входят.");
+  (t && t.beds_total != null ? `<br><span class="muted">${T("Всего коек ({a}) в расчёт не входят. Загрузка может быть больше 100%, если больных больше, чем коек.", { a: num(t.beds_total) })}</span>` : "");
+const occTip = () => T("Загрузка = больные в стационаре ÷ койки для гриппа и ОРВИ") + ". " + T("Всего коек в расчёт не входит.");
 const STATE = { sent: T("Отправлен"), corrected: T("Исправлен"), returned: T("Возвращён"), not_sent: T("Не отправлен"), overdue: T("Просрочен"), normal: T("Норма"), elevated: T("Повышенная"), critical: T("Критическая"), none: "—" };
 
 async function api(path, opt = {}) {
@@ -125,12 +122,13 @@ async function filterBar(onChange, opt = {}) {
 
 // ---------- dashboard
 // only what no other card shows: the beds are in the gauge, admitted/discharged in the flow card, who has not reported follows from "сдали отчёт"
-const KPI = [["reported", T("Сдали отчёт"), "✅", "ok"], ["visits", T("Обращения"), "🚶", "pri"], ["severe", T("Тяжёлые"), "🩺", "warn"], ["extreme", T("Крайне тяжёлые"), "🚨", "bad"],
-  ["occ_pc", T("Госпитализированы: беременные / дети"), "🤰", "pur"], ["ext_pc", T("Крайне тяжёлые: беременные / дети"), "👶", "pur"]];
+const KPI = [["reported", T("Сдали отчёт"), "✅", "ok"], ["visits_flu", T("Обращения: грипп и ОРВИ"), "🚶", "pri"], ["visits_flu_inp", T("Госпитализированы за день"), "🏥", "pur"],
+  ["beds_occupied", T("Сейчас в стационаре"), "🛏", "warn"], ["extreme", T("Крайне тяжёлые"), "🚨", "bad"], ["severe", T("Тяжёлые"), "🩺", "warn"]];
 // the exact wording of the questions (Uzbek) behind a card: shown on hover
-const KPI_CODES = { visits: ["visits"], severe: ["severe"], extreme: ["extreme"], occ_pc: ["occ_pregnant", "occ_children"], ext_pc: ["extreme_pregnant", "extreme_children"] };
+const KPI_CODES = { visits_flu: ["visits_flu"], visits_flu_inp: ["visits_flu_inp"], beds_occupied: ["beds_occupied"], severe: ["severe"], extreme: ["extreme"] };
 const askedAs = key => (KPI_CODES[key] || []).map(code => { const i = (META.indicators || []).find(x => x.code === code); return i ? `${META.indicators.filter(x => x.active).findIndex(x => x.code === code) + 1}. ${i.name_uz || i.name_ru}` : ""; }).filter(Boolean).join(" · ");
 const SORT = { key: "visits", asc: false }, SORT2 = { key: "pct", asc: true }, DRILL = [];
+let RT_FULL = false;                                        // the table of the regions: the brief view (the main figures) or all the questions
 let RT_VIEW = "data";                                       // the card of the regions: the figures of the questionnaire, or the summary of the reporting
 const MONTHS = LANG === "uz" ? ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"] : ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 const longDate = d => { const [y, m, dd] = d.split("-"); return LANG === "uz" ? `${y}-yil ${+dd}-${MONTHS[+m - 1]}` : `${+dd} ${MONTHS[+m - 1]} ${y}`; };
@@ -138,10 +136,17 @@ function kpiValue(key, k) {
   const t = k.totals;
   if (key === "reported") return `<span data-count="${k.reported}">${k.reported}</span><small class="muted"> ${T("из {n}", { n: k.facilities })}</small>`;
   if (key === "not_reported") return `<span data-count="${k.not_reported}">${k.not_reported}</span>`;
-  if (key === "occ_pc") return `${num(t.occ_pregnant)} / ${num(t.occ_children)}`;
-  if (key === "ext_pc") return `${num(t.extreme_pregnant)} / ${num(t.extreme_children)}`;
+  if (key === "visits_flu") return t.visits_flu == null ? "—" : `<span data-count="${t.visits_flu}">${num(t.visits_flu)}</span><small class="muted"> ${T("из {n}", { n: num(t.visits) })}</small>`;
   if (key === "occupancy") return t.occupancy == null ? "—" : `<span data-count="${t.occupancy}" data-dec="1" data-suf="%">${t.occupancy}%</span>`;
   return t[key] == null ? "—" : `<span data-count="${t[key]}">${num(t[key])}</span>`;
+}
+// the severity of the patients who are in hospital now: three blocks, each with the pregnant women and the children among them
+function sevCard(t) {
+  if (t.beds_occupied == null) return "";
+  const tot = t.beds_occupied || 0, rows = [["extreme", T("Крайне тяжёлые"), "bad"], ["severe", T("Тяжёлые"), "warn"], ["moderate", T("Средней тяжести"), "pri"]].filter(([k]) => t[k] != null);
+  if (!rows.length) return "";
+  return `<div class="card vcard"><h3>${T("Тяжесть состояния больных в стационаре")}</h3><div class="sevs">${rows.map(([k, l, tone]) => { const n = t[k] || 0, p = tot ? Math.round(1000 * n / tot) / 10 : 0;
+    return `<div class="sev"><div class="sev-h"><span>${l}</span><b>${num(n)}</b></div><div class="sev-t"><i class="${tone}" style="width:${clamp(p, 0, 100)}%"></i></div><div class="muted sm">${T("{p}% от всех в стационаре", { p: num(p) })} · ${T("беременные")} ${num(t[k + "_pregnant"])} · ${T("дети")} ${num(t[k + "_children"])}</div></div>`; }).join("")}</div></div>`;
 }
 async function dashboard(silent) {
   const nav = NAVID;                                         // this page's number: a late answer after the person moved on must not draw over the new page
@@ -152,7 +157,7 @@ async function dashboard(silent) {
   try { dash = await api("/api/dashboard?" + (F.preset === "day" ? qs({ date: d1, region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id }) : scopeQ())); } catch (e) { return fail(e); }
   if (nav !== NAVID || !$("#dash")) return;                          // moved to another page while the data was coming
   const k = dash.kpis, th = ME.thresholds, t = k.totals;
-  OCC_EST = !!t.occ_estimated; NO_OCC = t.occupancy == null && t.beds_occupied == null;                 // no data about the occupied beds: the cards about the occupancy are not drawn
+  NO_OCC = t.occupancy == null && t.beds_occupied == null;                 // no data about the occupied beds: the cards about the occupancy are not drawn
   const occState = t.occupancy == null ? "" : t.occupancy >= th.critical ? "critical" : t.occupancy >= th.elevated ? "warning" : "";
   const isToday = F.preset === "day" && dash.requested === ME.today;
   const canWrite = ME.role !== "viewer";
@@ -164,11 +169,11 @@ async function dashboard(silent) {
     <div class="kpis">${KPI.map(([key, label, ic, tone], i) => `<div class="kpi tilt" data-t="${tone}" style="--i:${i}" title="${esc(askedAs(key))}"><div class="ic">${ic}</div><div class="v">${kpiValue(key, k)}</div><div class="l">${label}</div></div>`).join("")}</div>
     <div class="topgrid">${mapCard()}<div class="sidecol">
       ${NO_OCC ? `<div class="card vcard"><h3>${T("Койки")}</h3><div class="cap" style="margin-top:8px">${T("Выделено коек для гриппа и ОРВИ: <b>{b}</b>", { b: num(t.beds_flu) })}<br>${T("Всего коек в учреждениях: <b>{n}</b>", { n: num(t.beds_total) })}</div></div>`
-        : `<div class="card vcard"><h3>${OCC_EST ? T("Загрузка коек (расч.)") : T("Загрузка коек")} ${infoBtn("ib-gauge")}</h3><div class="infobox" id="ib-gauge" hidden>${occRule(OCC_EST, t, t)}</div>${gaugeChart(t.occupancy, th)}<div class="cap">${T(OCC_EST ? "Расчётно занято <b>{a}</b> из <b>{b}</b> выделенных · свободно <b>{c}</b>" : "Занято <b>{a}</b> из <b>{b}</b> выделенных · свободно <b>{c}</b>", { a: num(t.beds_occupied), b: num(t.beds_flu), c: num(t.beds_free) })}${OCC_EST ? `<div class="muted sm">${T("Занято (расч.) — выписанные в день с гриппом и ОРВИ × {n} дн. (средний срок лечения).", { n: num(stayOf(t).days) })}</div>` : ""}<div class="muted sm" style="margin-top:6px">${T("Всего коек в учреждениях: <b>{n}</b> — в расчёт загрузки не входят", { n: num(t.beds_total) })}</div></div></div>`}
-      <div class="card vcard"><h3>${T("Поступили и выписаны")}</h3>${flowCard(t.hosp, t.disch)}</div></div></div>
+        : `<div class="card vcard"><h3>${T("Загрузка коек")} ${infoBtn("ib-gauge")}</h3><div class="infobox" id="ib-gauge" hidden>${occRule(t)}</div>${gaugeChart(t.occupancy, th)}<div class="cap">${T("В стационаре <b>{a}</b> больных на <b>{b}</b> коек для гриппа и ОРВИ", { a: num(t.beds_occupied), b: num(t.beds_flu) })}${t.beds_free != null ? ` · ${T("свободно <b>{c}</b>", { c: num(t.beds_free) })}` : ""}<div class="muted sm" style="margin-top:6px">${T("Всего коек в учреждениях: <b>{n}</b> — в расчёт загрузки не входят", { n: num(t.beds_total) })}</div></div></div>`}
+      <div class="card vcard"><h3>${T("Поступили и выписаны")}</h3>${flowCard(t.visits_flu_inp ?? t.hosp, t.disch)}<div class="muted sm" style="margin-top:6px">${T("Поступили — госпитализированы с гриппом и ОРВИ; выписаны — все выписанные больные.")}</div></div>${sevCard(t)}</div></div>
     <div id="alerts" data-keep></div>
     <div id="emscard" data-keep></div>
-    ${NO_OCC ? rankCard : `<div class="grid2"><div class="card"><h2>${OCC_EST ? T("Нагрузка по регионам (расч.)") : T("Нагрузка по регионам")} ${infoBtn("ib-tiles")}</h2><div class="infobox" id="ib-tiles" hidden>${occRule(OCC_EST, t, t)}</div><p class="muted sm" style="margin:0 0 8px">${T("% — доля занятых коек из выделенных для гриппа и ОРВИ. Нажмите на плитку — подробный расчёт.")}</p><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div>${rankCard}</div>`}
+    ${NO_OCC ? rankCard : `<div class="grid2"><div class="card"><h2>${T("Нагрузка по регионам")} ${infoBtn("ib-tiles")}</h2><div class="infobox" id="ib-tiles" hidden>${occRule(t)}</div><p class="muted sm" style="margin:0 0 8px">${T("% — больные в стационаре от коек, выделенных для гриппа и ОРВИ. Нажмите на плитку — подробный расчёт.")}</p><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div>${rankCard}</div>`}
     <div class="card"><div class="row"><h2>${T("Регионы")}</h2><div class="seg" id="rt-v"><button data-v="data" class="${RT_VIEW === "data" ? "on" : ""}">${T("Показатели")}</button><button data-v="sum" class="${RT_VIEW === "sum" ? "on" : ""}">${T("Сводка")}</button><button data-v="ems" class="${RT_VIEW === "ems" ? "on" : ""}">🚑 ${T("Скорая")}</button></div><input id="rt-q" placeholder="${T("Поиск")}" class="right"></div><div class="scroll-x" id="rt" data-keep></div></div>
     <div class="grid2"><div class="card"><h3>${T("Динамика")}</h3><div class="lbl">${T("Показатель")}</div><div class="chips" id="dyn-m" data-keep></div><div class="lbl">${T("Сравнить регионы")} <span class="muted">${T("(до 5)")}</span></div><div class="chips" id="dyn-r" data-keep></div><div id="dyn" data-keep></div></div>
     <div class="card"><h3>${T("Госпитализации и выписки")}</h3><div id="hd" data-keep></div></div></div>
@@ -257,7 +262,7 @@ async function loadHD(silent) {
     const r = await api("/api/hosp-disch?" + qs({ d1: a, d2, region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id }));
     if (!$("#hd")) return;
     H($("#hd"), silent).innerHTML = barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации"), values: r.rows.map(x => x.hosp) }, { name: T("Выписки"), values: r.rows.map(x => x.disch) }]) +
-      `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Госп.")}</th><th class="n">${T("Выписки")}</th><th class="n">${T("Разница")}</th><th class="n">${T("Занято")}</th><th class="n">${T("Изм.")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.hosp)}</td><td class="n">${num(x.disch)}</td><td class="n">${num(x.diff)}</td><td class="n">${num(x.occupied)}</td><td class="n">${x.occ_change == null ? "—" : (x.occ_change > 0 ? "+" : "") + x.occ_change}</td></tr>`).join("")}</table></div>`;
+      `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Госп.")}</th><th class="n">${T("Выписки")}</th><th class="n">${T("Разница")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Изм.")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.hosp)}</td><td class="n">${num(x.disch)}</td><td class="n">${num(x.diff)}</td><td class="n">${num(x.occupied)}</td><td class="n">${x.occ_change == null ? "—" : (x.occ_change > 0 ? "+" : "") + x.occ_change}</td></tr>`).join("")}</table></div>`;
   } catch (e) { fail(e); }
 }
 async function loadTable(d1, d2, silent) {
@@ -266,12 +271,10 @@ async function loadTable(d1, d2, silent) {
   let r, em = null; try { [r, em] = await Promise.all([api("/api/regions-table?" + qs({ d1, d2, level, parent_id: pid })), RT_VIEW === "ems" ? api("/api/ems?" + qs({ d1, d2 })) : null]); } catch (e) { return fail(e); }
   if (!$("#rt-q")) return;   // the person has already left the dashboard
   const act = (META.indicators || []).filter(x => x.active);           // the columns follow the questionnaire: its questions in their order, with their short names
-  const est = r.rows.some(x => x.values.occ_estimated) ? T(" (расч.)") : "";            // «Свободно» and «Загрузка» follow the figures of both columns
-  const occ = [["occ_rep", labelOf("beds_occupied")], ["occ_est", labelOf("beds_occupied") + T(" (расч.)")], ["beds_free", T("Свободно") + est], ["occupancy", T("Загрузка") + est]];      // the reported figure and the counted one are two columns
-  const hasOcc = r.rows.some(x => x.values.occupancy != null || x.values.beds_occupied != null);
+  const GRP = { beds: T("Койки"), visits: T("Обращения за день"), inpatients: T("Больные в стационаре сейчас"), outcome: T("Итог дня") };
+  const BRIEF = ["beds_flu", "visits_flu", "visits_flu_inp", "beds_occupied", "extreme", "severe", "moderate", "disch", "beds_vacant"];      // the short view: the figures that say the most; the full view has every question
   const cols = [["name", T("Название")], ["reported", T("Отчёты")]];
-  act.forEach(x => { if (x.code === "beds_occupied") cols.push(occ[0], ...(r.rows.some(y => y.values.occ_estimated) ? [occ[1]] : []), occ[2], occ[3]); else cols.push([x.code, indShort(x)]); });
-  if (hasOcc && !act.some(x => x.code === "beds_occupied")) cols.push(occ[0], ...(r.rows.some(y => y.values.occ_estimated) ? [occ[1]] : []), occ[2], occ[3]);   // the occupied beds are no longer asked, but the days that have them are still shown
+  act.forEach(x => { if (RT_FULL || BRIEF.includes(x.code)) { cols.push([x.code, indShort(x), x.grp]); if (x.code === "beds_occupied") cols.push(["occupancy", T("Загрузка"), x.grp]); } });
   const dn = x => level === "region" ? rname(x.name) : x.name;      // a region is shown in the language of the interface; facilities are named as they are
   const drawEms = sl => {                                                  // the ambulance service by region (it has no districts or facilities: no drill-down)
     const q = ($("#rt-q").value || "").toLowerCase();
@@ -311,7 +314,7 @@ async function loadTable(d1, d2, silent) {
     const occ = sumOf("beds_occupied"), flu = sumOf("beds_flu"), p = occ != null && flu ? Math.round(1000 * occ / flu) / 10 : null;
     const state = p == null ? "" : p >= th.critical ? "critical" : p >= th.elevated ? "elevated" : "normal";
     const rep = rows.reduce((a, x) => a + x.reported, 0), fac = rows.reduce((a, x) => a + x.facilities, 0);
-    return `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${rep}/${fac}</td>${cols.slice(2).map(([k]) => k === "occupancy" ? `<td class="n">${p == null ? "—" : `<span class="pill ${state}">${num(p)}%</span>`}</td>` : `<td class="n">${k === "occ_est" && !sumOf(k) ? "—" : num(sumOf(k))}</td>`).join("")}</tr>`;
+    return `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${rep}/${fac}</td>${cols.slice(2).map(([k]) => k === "occupancy" ? `<td class="n">${p == null ? "—" : `<span class="pill ${state}">${num(p)}%</span>`}</td>` : `<td class="n">${num(sumOf(k))}</td>`).join("")}</tr>`;
   };
   const draw = sl => {
     if (RT_VIEW === "ems") return drawEms(sl);
@@ -321,7 +324,10 @@ async function loadTable(d1, d2, silent) {
     const rows = r.rows.filter(x => dn(x).toLowerCase().includes(q)).sort((a, b) => { const A = val(a, SORT.key), B = val(b, SORT.key); const c = typeof A === "string" ? A.localeCompare(B, LANG === "uz" ? "uz" : "ru") : (A ?? -1) - (B ?? -1); return SORT.asc ? c : -c; });
     const manyDistricts = new Set(r.rows.map(x => x.district)).size > 1;
     const crumbs = `<div class="crumbs"><button class="btn sm${DRILL.length ? "" : " on"}" id="up0">${T("Республика")}</button>${DRILL.map((d, i) => `<span class="sep">›</span><button class="btn sm${i === DRILL.length - 1 ? " on" : ""}" data-up="${i}">${esc(rname(d.name))}</button>`).join("")}</div>`;
-    H($("#rt"), sl).innerHTML = crumbs + `<table class="rtab"><colgroup>${cols.map(([k]) => `<col class="${k === "name" ? "cn" : "cv"}">`).join("")}</colgroup><tr>${cols.map(([k, l]) => `<th data-s="${k}" class="${k !== "name" ? "n " : ""}${SORT.key === k ? "on" + (SORT.asc ? " asc" : "") : ""}" title="${esc(["beds_occupied", "beds_free", "occupancy"].includes(k) ? l + ": " + occTip(!!est, (r.rows.find(y => y.values.stay_used) || {}).values) : l)}">${k === "name" ? l : `<span class="vt">${esc(l)}</span>`}</th>`).join("")}</tr>${rows.map(x => `<tr class="${level === "region" ? "link" : ""}" data-id="${x.id}" data-name="${esc(x.name)}"><td>${esc(dn(x))}${level === "rfac" && manyDistricts ? `<div class="muted sm">${esc(x.district || "")}</div>` : ""}</td><td class="n">${x.reported}/${x.facilities}</td>${cols.slice(2).map(([k]) => k === "occupancy" ? `<td class="n">${x.values.occupancy == null ? "—" : `<span class="pill ${x.level_state === "none" ? "" : x.level_state}">${num(x.values.occupancy)}%</span>`}</td>` : `<td class="n">${k === "occ_rep" ? (x.values.occ_est > 0 && !x.values.occ_rep ? "—" : num(x.values.occ_rep)) : k === "occ_est" ? (x.values.occ_est ? num(x.values.occ_est) : "—") : num(x.values[k])}</td>`).join("")}</tr>`).join("") + totalRow(rows, cols)}</table>${hasOcc ? `<div class="infobox note">${occRule(!!est, null, (r.rows.find(y => y.values.stay_used) || {}).values)}</div>` : ""}`;
+    const gh = []; cols.slice(2).forEach(([, , g]) => { if (gh.length && gh[gh.length - 1][0] === g) gh[gh.length - 1][1]++; else gh.push([g, 1]); });      // the groups of the questionnaire over the columns
+    const view = `<div class="seg" id="rt-full"><button data-f="0" class="${RT_FULL ? "" : "on"}">${T("Кратко")}</button><button data-f="1" class="${RT_FULL ? "on" : ""}">${T("Все показатели")}</button></div>`;
+    H($("#rt"), sl).innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">${crumbs}${view}</div><div class="scroll-x"><table class="rtab"><tr class="gh"><th colspan="2"></th>${gh.map(([g, n]) => `<th class="gh" colspan="${n}">${esc(GRP[g] || T("Прочее"))}</th>`).join("")}</tr><tr>${cols.map(([k, l]) => `<th data-s="${k}" class="${k !== "name" ? "n " : ""}${SORT.key === k ? "on" + (SORT.asc ? " asc" : "") : ""}" title="${esc(["beds_occupied", "beds_vacant", "occupancy"].includes(k) ? l + ": " + occTip() : l)}">${esc(l)}</th>`).join("")}</tr>${rows.map(x => `<tr class="${level === "region" ? "link" : ""}" data-id="${x.id}" data-name="${esc(x.name)}"><td>${esc(dn(x))}${level === "rfac" && manyDistricts ? `<div class="muted sm">${esc(x.district || "")}</div>` : ""}</td><td class="n">${x.reported}/${x.facilities}</td>${cols.slice(2).map(([k]) => k === "occupancy" ? `<td class="n">${x.values.occupancy == null ? "—" : `<span class="pill ${x.level_state === "none" ? "" : x.level_state}">${num(x.values.occupancy)}%</span>`}</td>` : `<td class="n">${num(x.values[k])}</td>`).join("")}</tr>`).join("") + totalRow(rows, cols)}</table></div><div class="infobox note">${occRule(null)}</div>`;
+    document.querySelectorAll("#rt-full button").forEach(b => b.onclick = () => { RT_FULL = b.dataset.f === "1"; loadTable(d1, d2); });
     document.querySelectorAll("#rt th[data-s]").forEach(th => th.onclick = () => { SORT.asc = SORT.key === th.dataset.s ? !SORT.asc : false; SORT.key = th.dataset.s; draw(); });
     document.querySelectorAll("#rt tr.link").forEach(tr => tr.onclick = () => { DRILL.push({ id: tr.dataset.id, name: tr.dataset.name }); loadTable(d1, d2); });
     $("#up0").onclick = e => { e.preventDefault(); DRILL.length = 0; loadTable(d1, d2); };
@@ -333,7 +339,7 @@ async function loadBeds(d1, d2, silent) {
   try {
     const r = await api("/api/beds?" + qs({ d1, d2 })); const th = r.thresholds;
     if (!$("#beds")) return;
-    H($("#beds"), silent).innerHTML = `<div class="infobox">${occRule(r.estimated, null, { stay_used: r.stay.days, stay_auto: r.stay.auto, stay_n: r.stay.n })}</div>${r.estimated ? `<p class="muted sm">${T("Предупреждения по расчётной загрузке не рассылаются.")}</p>` : ""}<p class="muted sm">${T("Пороги: повышенная нагрузка ≥ {a}%, критическая ≥ {b}%, учреждение ≥ {c}%.", { a: th.elevated, b: th.critical, c: th.facility })}</p><table><tr><th>${T("Регион")}</th><th class="n">${T("Коек для гриппа и ОРВИ")}</th><th class="n">${T("Занято")}</th><th class="n">${T("Свободно")}</th><th class="n">${T("Загрузка")}</th><th>${T("Состояние")}</th></tr>${r.rows.map(x => `<tr><td>${esc(rname(x.name))}</td><td class="n">${num(x.beds_flu)}</td><td class="n">${num(x.occupied)}</td><td class="n">${num(x.free)}</td><td class="n">${x.occupancy == null ? "—" : num(x.occupancy) + "%"}</td><td>${pill(x.state)}</td></tr>`).join("")}</table>` +
+    H($("#beds"), silent).innerHTML = `<div class="infobox">${occRule(null)}</div><p class="muted sm">${T("Пороги: повышенная нагрузка ≥ {a}%, критическая ≥ {b}%, учреждение ≥ {c}%.", { a: th.elevated, b: th.critical, c: th.facility })}</p><table><tr><th>${T("Регион")}</th><th class="n">${T("Коек для гриппа и ОРВИ")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Свободно")}</th><th class="n">${T("Загрузка")}</th><th>${T("Состояние")}</th></tr>${r.rows.map(x => `<tr><td>${esc(rname(x.name))}</td><td class="n">${num(x.beds_flu)}</td><td class="n">${num(x.occupied)}</td><td class="n">${num(x.free)}</td><td class="n">${x.occupancy == null ? "—" : num(x.occupancy) + "%"}</td><td>${pill(x.state)}</td></tr>`).join("")}</table>` +
       (r.hot.length ? `<h3 class="mt">${T("Учреждения с высокой загрузкой")}</h3><table><tr><th>${T("Учреждение")}</th><th>${T("Регион")}</th><th class="n">${T("Загрузка")}</th><th class="n">${T("Свободно")}</th></tr>${r.hot.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(rname(x.region))}${x.district === "Без района" ? "" : ", " + esc(x.district)}</td><td class="n"><span class="pill critical">${num(x.occupancy)}%</span></td><td class="n">${num(x.free)}</td></tr>`).join("")}</table>` : "");
   } catch (e) { fail(e); }
 }
@@ -390,8 +396,8 @@ async function forecastView() {
     if (fc.beds) {
       const b = fc.beds;
       h += `<h3>${T("Прогноз загрузки коек")}</h3><p>${T("Сейчас занято {occ} из {flu} ({date}). Надёжность: {rel}", { occ: num(b.occupied), flu: num(b.beds_flu), date: b.current_date, rel: `<span class="pill ${rel[b.reliability]}">${esc(TS(b.reliability_text))}</span>` })}</p><p class="muted sm">${esc(TS(b.method))}</p>` +
-        lineChart(b.days.map(d => d.date), [{ name: T("Занято коек"), points: b.days.map(d => d.occupied), dashed: true }, { name: T("Коек для гриппа и ОРВИ"), points: b.days.map(() => b.beds_flu), color: "#d64545" }]) +
-        `<table><tr><th>${T("Дата")}</th><th class="n">${T("Занято")}</th><th class="n">${T("Свободно")}</th><th class="n">${T("Загрузка")}</th><th class="n">${T("Дефицит")}</th></tr>${b.days.map(d => `<tr><td>${d.date}</td><td class="n">${num(d.occupied)}</td><td class="n">${num(d.free)}</td><td class="n">${num(d.occupancy)}%</td><td class="n">${d.deficit ? `<span class="pill critical">${num(d.deficit)}</span>` : "—"}</td></tr>`).join("")}</table>`;
+        lineChart(b.days.map(d => d.date), [{ name: T("Больных в стационаре"), points: b.days.map(d => d.occupied), dashed: true }, { name: T("Коек для гриппа и ОРВИ"), points: b.days.map(() => b.beds_flu), color: "#d64545" }]) +
+        `<table><tr><th>${T("Дата")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Свободно")}</th><th class="n">${T("Загрузка")}</th><th class="n">${T("Дефицит")}</th></tr>${b.days.map(d => `<tr><td>${d.date}</td><td class="n">${num(d.occupied)}</td><td class="n">${num(d.free)}</td><td class="n">${num(d.occupancy)}%</td><td class="n">${d.deficit ? `<span class="pill critical">${num(d.deficit)}</span>` : "—"}</td></tr>`).join("")}</table>`;
     } else h += `<p class="muted">${T("Прогноз коек недоступен: нужны данные о госпитализациях, выписках и коечном фонде.")}</p>`;
     $("#fc").innerHTML = h;
     $("#al").innerHTML = `<h2>${T("Предупреждения")}</h2>` + (al.items.length ? al.items.map(x => `<div class="alert ${x.level}">${esc(TS(x.text))}</div>`).join("") : `<p class="muted">${T("Предупреждений нет.")}</p>`);
@@ -981,9 +987,9 @@ function ruleDlg(x) {
 // ---------- settings
 const SET = [["deadline_time", "Срок сдачи (время)", "time"], ["deadline_day_offset", "Срок: через сколько дней после отчётной даты (0 = в тот же день)", "number"], ["backfill_days", "Сколько дней назад можно сдавать отчёт", "number"],
   ["allow_user_edit", "Ответственный может исправлять свой отчёт (1/0)", "number"], ["edit_window_hours", "Окно правки для ответственного, часов", "number"], ["lock_after_days", "Закрывать отчёт для правок через, дней", "number"],
-  ["remind_enabled", "Напоминания включены (1/0)", "number"], ["remind_times", "Время напоминаний (через запятую, ЧЧ:ММ)", "text"], ["remind_weekdays", "Дни напоминаний (1=пн … 7=вс)", "text"],
+  ["webapp_url", "Адрес Web App для отчёта (https://…/tg; пусто — бот задаёт вопросы в чате)", "text"], ["remind_enabled", "Напоминания включены (1/0)", "number"], ["remind_times", "Время напоминаний (через запятую, ЧЧ:ММ)", "text"], ["remind_weekdays", "Дни напоминаний (1=пн … 7=вс)", "text"],
   ["admin_summary_time", "Сводка администраторам (время)", "time"], ["admin_overdue_time", "Список не сдавших (время)", "time"],
-  ["occ_elevated", "Порог: повышенная нагрузка, %", "number"], ["occ_critical", "Порог: критическая загрузка, %", "number"], ["fac_occ_warn", "Порог для учреждения, %", "number"], ["stay_days", "Средний срок лечения, дней (начальное значение: дальше считается само по ответам учреждений)", "number"],
+  ["occ_elevated", "Порог: повышенная нагрузка, %", "number"], ["occ_critical", "Порог: критическая загрузка, %", "number"], ["fac_occ_warn", "Порог для учреждения, %", "number"], 
   ["growth_warn_pct", "Рост обращений: предупреждение, %", "number"], ["growth_crit_pct", "Рост: тревога, %", "number"], ["severe_growth_pct", "Рост тяжёлых, %", "number"], ["hosp_growth_pct", "Рост госпитализаций, %", "number"], ["org_title", "Название организации (для отчётов)", "text"]];
 async function settings() {
   const nav = NAVID;                                         // this page's number: a late answer after the person moved on must not draw over the new page

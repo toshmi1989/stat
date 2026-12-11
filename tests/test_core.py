@@ -6,15 +6,20 @@ def test_rules_block_and_warn(env):
     from app import rules
     from app.db import connect
     c = connect()
-    ok = dict(beds_total=100, beds_children=5, beds_flu=40, beds_occupied=20, visits=50, severe=5, occ_pregnant=1, occ_children=1, extreme=1, extreme_pregnant=0, extreme_children=0, hosp=10, disch=6, visits_flu=1, hosp_flu=1)
+    ok = dict(beds_total=100, beds_icu=5, beds_flu=40, beds_children=5, visits=50, visits_flu=10, visits_flu_amb=7, visits_flu_inp=3, visits_inp_pregnant=1, visits_inp_children=1,
+              beds_occupied=20, extreme=1, extreme_pregnant=0, extreme_children=0, severe=5, severe_pregnant=0, severe_children=1, moderate=10, moderate_pregnant=1, moderate_children=2, disch=6, beds_vacant=20)
     assert rules.validate(c, ok, "ru", None, None)["errors"] == []
-    free = dict(ok, beds_occupied=41)                    # the occupied beds are not limited by the beds for flu and ARVI any more
+    free = dict(ok, beds_occupied=60, moderate=54, beds_vacant=0)       # the patients in hospital are not limited by the beds for flu and ARVI (the occupancy may be above 100%)
     assert rules.validate(c, free, "ru", None, None)["errors"] == []
-    bad = dict(ok, occ_pregnant=21)                      # but the pregnant among them cannot be more than the occupied beds
+    bad = dict(ok, moderate=40)                          # but the patients of the three degrees cannot be more than all the patients
     assert rules.validate(c, bad, "ru", None, None)["errors"]
-    bad = dict(ok, severe=60)
+    bad = dict(ok, severe_children=6)                    # the children among the severe cannot be more than the severe
     assert rules.validate(c, bad, "ru", None, None)["errors"]
-    warn = dict(ok, hosp=80)
+    bad = dict(ok, visits_flu_amb=6)                     # the ambulatory and the inpatient visits make all the visits with flu and ARVI
+    assert rules.validate(c, bad, "ru", None, None)["errors"]
+    bad = dict(ok, beds_vacant=41)                       # no more free beds than the beds for flu and ARVI
+    assert rules.validate(c, bad, "ru", None, None)["errors"]
+    warn = dict(ok, beds_vacant=30)                      # 30 free and 20 in hospital are more than 40 beds: a warning, not an error
     r = rules.validate(c, warn, "ru", None, None)
     assert r["errors"] == [] and r["warnings"]
 

@@ -215,7 +215,7 @@ def overview(c, user, d1: str, d2: str, region_id=None) -> dict:
         h = hosp.get(r["id"], {})
         rows.append({"id": r["id"], "name": r["name_ru"], "name_uz": r["name_uz"], "reported_days": len(days), "sent_due": r["id"] in sent_due, "last_date": max(days) if days else "",
                      "values": sums, "share": round(100 * sums["ems_orvi"] / sums["ems_calls"], 1) if sums.get("ems_calls") else None,
-                     "hospital": {"hosp_flu": h.get("hosp_flu"), "visits_flu": h.get("visits_flu")}})
+                     "hospital": {"hosp_flu": h.get("visits_flu_inp"), "visits_flu": h.get("visits_flu")}})
     ref = date.fromisoformat(d2)
     g, a, b = _growth(by_day, "ems_orvi", ref) if by_day else (None, 0, 0)
     reported = sum(1 for r in rows if r["reported_days"])

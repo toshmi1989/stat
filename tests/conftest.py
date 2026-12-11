@@ -46,10 +46,19 @@ def make_facility(region=1, district="Район А", fac="Больница 1"):
         return c.execute("INSERT INTO facilities(district_id,name_ru,created_at) VALUES (?,?,datetime('now'))", (did, fac)).lastrowid
 
 
+# a report that is within all the rules
+FULL = dict(beds_total=100, beds_icu=5, beds_flu=40, beds_children=5, visits=50, visits_flu=10, visits_flu_amb=7, visits_flu_inp=3, visits_inp_pregnant=1, visits_inp_children=1,
+            beds_occupied=20, extreme=1, extreme_pregnant=0, extreme_children=0, severe=5, severe_pregnant=0, severe_children=1, moderate=10, moderate_pregnant=1, moderate_children=2, disch=6, beds_vacant=20)
+
+
 def put_report(fid, date, **v):
     from app import reports
     from app.db import tx
-    base = dict(beds_total=100, beds_children=5, beds_flu=40, beds_occupied=20, visits=50, severe=5, occ_pregnant=1, occ_children=1, extreme=1, extreme_pregnant=0, extreme_children=0, hosp=10, disch=6, visits_flu=1, hosp_flu=1)
+    base = dict(FULL)
     base.update(v)
     with tx() as c:
         return reports.admin_save(c, fid, date, base, "тест", {"kind": "staff", "id": 1, "name": "admin"})
+
+
+# the answers to the 22 questions of the questionnaire, in their order (all within the rules)
+ANSWERS = ["100", "5", "40", "10", "50", "10", "7", "3", "1", "1", "20", "1", "0", "0", "5", "0", "1", "10", "1", "2", "6", "20"]
