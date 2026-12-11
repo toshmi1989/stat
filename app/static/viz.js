@@ -55,9 +55,9 @@ function tileTip(r, th) {
   L.push(T("Всего коек: {a}, из них для гриппа и ОРВИ: {b}", { a: nz(v.beds_total), b: nz(v.beds_flu) }));
   L.push(T("Госпитализировано за период: {a}, из них с гриппом и ОРВИ: {b}", { a: nz(v.hosp), b: nz(v.hosp_flu) }));
   if (o != null) {
-    L.push(v.occ_estimated ? T("Занято коек для гриппа и ОРВИ: {a} (расчётно: поступившие за последние {n} дн.)", { a: nz(v.beds_occupied), n: th.stay_days }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
+    if (!v.occ_estimated) L.push(T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));       // an estimate is the admissions of the line above: nothing to repeat
     L.push(T("Загрузка = {a} ÷ {b} = {p}%", { a: nz(v.beds_occupied), b: nz(v.beds_flu), p: num(o) }));
-    if (o > 100) L.push(T("Больше 100%: за этот срок поступило больше больных, чем выделено коек для гриппа и ОРВИ."));
+    if (o > 100) L.push(T("Больше 100%: за выбранный период поступило больше больных, чем выделено коек для гриппа и ОРВИ."));
   }
   L.push(T("Учреждений сдали отчёт: {a} из {b}", { a: r.reported, b: r.facilities }));
   return L.join("\n");
