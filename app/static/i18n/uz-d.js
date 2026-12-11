@@ -274,4 +274,11 @@ Object.assign(window.UZ, {
   "Всего коек в учреждениях: <b>{n}</b> — в расчёт загрузки не входят": "Muassasalardagi jami o‘rinlar: <b>{n}</b> — bandlik hisobiga kirmaydi",
   "% — доля занятых коек из выделенных для гриппа и ОРВИ": "% — gripp va ORVI uchun ajratilgan o‘rinlarning band qismi",
   "Предупреждения по расчётной загрузке не рассылаются.": "Hisoblangan bandlik bo‘yicha ogohlantirishlar yuborilmaydi.",
+  "Всего коек: {a}, из них для гриппа и ОРВИ: {b}": "Jami o‘rinlar: {a}, shundan gripp va ORVI uchun: {b}",
+  "Госпитализировано за период: {a}, из них с гриппом и ОРВИ: {b}": "Davr uchun yotqizilgan: {a}, shundan gripp va ORVI bilan: {b}",
+  "Занято коек для гриппа и ОРВИ: {a} (расчётно: поступившие за последние {n} дн.)": "Gripp va ORVI uchun band o‘rinlar: {a} (hisoblangan: so‘nggi {n} kunda yotqizilganlar)",
+  "Занято коек для гриппа и ОРВИ: {a}": "Gripp va ORVI uchun band o‘rinlar: {a}",
+  "Загрузка = {a} ÷ {b} = {p}%": "Bandlik = {a} ÷ {b} = {p}%",
+  "Больше 100%: за этот срок поступило больше больных, чем выделено коек для гриппа и ОРВИ.": "100% dan yuqori: shu davrda gripp va ORVI uchun ajratilgan o‘rinlardan ko‘proq bemor yotqizilgan.",
+  "Учреждений сдали отчёт: {a} из {b}": "Hisobot topshirgan muassasalar: {a} / {b}",
 })

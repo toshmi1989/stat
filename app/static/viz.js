@@ -48,12 +48,47 @@ function gaugeChart(pct, th) {
     <text x="100" y="124" text-anchor="middle" class="gauge-v" fill="${col}">${has ? Math.round(v * 10) / 10 + "%" : "—"}</text>
     <text x="14" y="116" class="gauge-s">0</text><text x="186" y="116" text-anchor="end" class="gauge-s">100</text></svg>`;
 }
+// the note of a tile: from which figures the percentage is made (lines are separated by a line break, the first one is the heading)
+function tileTip(r, th) {
+  const v = r.values, o = v.occupancy, nz = x => x == null ? "—" : num(x), L = [];
+  L.push(rname(r.name) + ": " + (o == null ? T("нет данных") : num(o) + "%"));
+  L.push(T("Всего коек: {a}, из них для гриппа и ОРВИ: {b}", { a: nz(v.beds_total), b: nz(v.beds_flu) }));
+  L.push(T("Госпитализировано за период: {a}, из них с гриппом и ОРВИ: {b}", { a: nz(v.hosp), b: nz(v.hosp_flu) }));
+  if (o != null) {
+    L.push(v.occ_estimated ? T("Занято коек для гриппа и ОРВИ: {a} (расчётно: поступившие за последние {n} дн.)", { a: nz(v.beds_occupied), n: th.stay_days }) : T("Занято коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_occupied) }));
+    L.push(T("Загрузка = {a} ÷ {b} = {p}%", { a: nz(v.beds_occupied), b: nz(v.beds_flu), p: num(o) }));
+    if (o > 100) L.push(T("Больше 100%: за этот срок поступило больше больных, чем выделено коек для гриппа и ОРВИ."));
+  }
+  L.push(T("Учреждений сдали отчёт: {a} из {b}", { a: r.reported, b: r.facilities }));
+  return L.join("\n");
+}
+// one floating note for every element with data-tip (hover or keyboard focus; the lines are escaped text)
+(function () {
+  let box = null;
+  const show = el => {
+    if (!box) { box = document.createElement("div"); box.className = "tipbox"; box.setAttribute("role", "tooltip"); document.body.appendChild(box); }
+    const lines = el.dataset.tip.split("\n");
+    box.innerHTML = `<b>${esc(lines[0])}</b>` + lines.slice(1).map(x => `<div>${esc(x)}</div>`).join("");
+    box.style.display = "block";
+    const a = el.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    let x = Math.min(Math.max(8, a.left + a.width / 2 - w / 2), innerWidth - w - 8), y = a.top - h - 8;
+    if (y < 8) y = a.bottom + 8;
+    box.style.left = x + "px"; box.style.top = y + "px";
+  };
+  const hide = () => { if (box) box.style.display = "none"; };
+  const at = e => e.target.closest && e.target.closest("[data-tip]");
+  document.addEventListener("mouseover", e => { const el = at(e); if (el) show(el); });
+  document.addEventListener("mouseout", e => { if (at(e)) hide(); });
+  document.addEventListener("focusin", e => { const el = at(e); if (el) show(el); });
+  document.addEventListener("focusout", hide);
+  document.addEventListener("scroll", hide, true);
+})();
 // tiles of regions coloured by the load of beds; hover lifts a tile
 function heatTiles(rows, th) {
   const short = n => LANG === "uz" ? uzShort(n) : n.replace("Республика ", "").replace("Каракалпакстан", "Каракалп.").replace(" область", "").replace("город ", "г. ");
   return `<div class="tiles">${rows.map((r, i) => {
     const o = r.values.occupancy, st = o == null ? "none" : o >= th.critical ? "critical" : o >= th.elevated ? "warning" : "normal";
-    return `<button class="tile t-${st}" style="--i:${i}" data-rid="${r.id}" title="${esc(rname(r.name))}: ${o == null ? T("нет данных") : o + "%"}"><span class="tn">${esc(short(r.name))}</span><span class="tv">${o == null ? "—" : Math.round(o) + "%"}</span><span class="tb"><i style="width:${o == null ? 0 : clamp(o, 0, 100)}%"></i></span></button>`;
+    return `<button class="tile t-${st}" style="--i:${i}" data-rid="${r.id}" data-tip="${esc(tileTip(r, th))}" aria-label="${esc(rname(r.name))}: ${o == null ? T("нет данных") : o + "%"}"><span class="tn">${esc(short(r.name))}</span><span class="tv">${o == null ? "—" : Math.round(o) + "%"}</span><span class="tb"><i style="width:${o == null ? 0 : clamp(o, 0, 100)}%"></i></span></button>`;
   }).join("")}</div>`;
 }
 // ranking with extruded (pseudo-3D) bars

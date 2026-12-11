@@ -281,3 +281,8 @@ details>summary{cursor:pointer}
 .infobox{background:var(--bg-soft,#f3f4f8);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px;line-height:1.5}
 .infobox[hidden]{display:none}
 .infobox.note{margin-top:12px}
+
+/* the floating note of a tile: from which figures the figure is made */
+.tipbox{position:fixed;z-index:1000;display:none;max-width:320px;padding:10px 12px;border-radius:10px;background:#1f2937;color:#f9fafb;font-size:12.5px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none}
+.tipbox b{display:block;margin-bottom:4px;font-size:13px}
+.tipbox div+div{margin-top:2px}
