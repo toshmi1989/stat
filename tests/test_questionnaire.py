@@ -315,3 +315,17 @@ def test_decades_api_and_the_excel_sheet(client):
     assert "Прогноз" in cells and "Факт" in cells and "1-я декада каждого месяца: факт и прогноз" in cells and len(ws._charts) == 3
     full = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/export?fmt=xlsx&d1={(ref - timedelta(days=5)).isoformat()}&d2={ref.isoformat()}").content))
     assert "Прогноз" in full.sheetnames                                                                  # the sheet is in the general export too
+
+
+def test_decades_without_enough_history_show_facts_and_no_forecast_rows(client):
+    from datetime import timedelta
+    from app import forecast
+    from app.db import connect, today
+    f = make_facility(1)
+    d = today() - timedelta(days=6)
+    while d < today():
+        put_report(f, d.isoformat())
+        d += timedelta(days=1)
+    r = forecast.decades(connect(), {"id": 1, "role": "super_admin", "regions": None}, today().isoformat())
+    assert r["rows"] and not r["ok"] and not any(x["forecast"] for x in r["rows"])                     # facts only: no rows of the forecast with empty figures
+    assert all(v["n"] < 3 for v in r["fits"].values())
