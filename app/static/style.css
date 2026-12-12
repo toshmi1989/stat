@@ -343,4 +343,5 @@ details>summary{cursor:pointer}
 .dc-note{margin-top:14px;font-size:13px}
 @media(max-width:900px){.dc-tiles{grid-template-columns:1fr}.dc-m{flex-basis:78vw}}
 .dc-nd{margin:10px 0 2px;padding:14px 12px;border:1px dashed var(--line);border-radius:12px;text-align:center;color:var(--mut);font-weight:600;font-size:14px}.dc-empty{margin-top:14px;padding:34px 12px;border:1px dashed var(--line);border-radius:14px;text-align:center;color:var(--mut)}.dc-empty .dc-ic{font-size:34px;margin-bottom:6px}.dc-empty b{font-size:16px}
+.grid2.dn{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}@media(max-width:900px){.grid2.dn{grid-template-columns:1fr}.grid2.dn>:last-child{order:-1}}
 .grid2.ed{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}@media(max-width:900px){.grid2.ed{grid-template-columns:1fr}}
