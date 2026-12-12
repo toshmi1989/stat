@@ -45,7 +45,8 @@ XU = {
     "Календарь сдачи: какая доля учреждений региона сдала отчёт в этот день, %": "Topshirish kalendari: viloyat muassasalarining qancha qismi o‘sha kuni hisobot topshirdi, %",
     "Не сдали отчёт за период": "Davr mobaynida hisobot topshirmaganlar", "Последний отчёт": "Oxirgi hisobot", "Все учреждения сдали отчёт": "Barcha muassasalar hisobot topshirdi",
     "Всего": "Jami", "Учреждений": "Muassasalar", " (расч.)": " (hisoblangan)", "Итоги по регионам: отчёты за период": "Viloyatlar bo‘yicha yakunlar: davr uchun hisobotlar",
-    "Вопросы": "Savollar", "Скорая помощь": "Tez yordam", "Скорая помощь: вызовы и госпитализации по регионам": "Tez yordam: viloyatlar bo‘yicha chaqiruvlar va yotqizilganlar", "Дней с отчётом": "Hisobotli kunlar", "Доля ОРВИ, %": "ORVI ulushi, %", "Вопрос": "Savol", "Название в таблицах": "Jadvallardagi nomi", "Формулировка вопроса": "Savol matni", "Уточняет вопрос": "Qaysi savolga qo‘shimcha",
+    "Вопросы": "Savollar", "Регионов с отчётом": "Hisobotli viloyatlar", "Скорая помощь: динамика по дням": "Tez yordam: kunlar bo‘yicha dinamika",
+    "Числа скорой помощи не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.": "Tez yordam raqamlari kasalxona raqamlariga qo‘shilmaydi: tez yordam olib kelgan bemorni kasalxona ham hisoblaydi.", "Скорая помощь": "Tez yordam", "Скорая помощь: вызовы и госпитализации по регионам": "Tez yordam: viloyatlar bo‘yicha chaqiruvlar va yotqizilganlar", "Дней с отчётом": "Hisobotli kunlar", "Доля ОРВИ, %": "ORVI ulushi, %", "Вопрос": "Savol", "Название в таблицах": "Jadvallardagi nomi", "Формулировка вопроса": "Savol matni", "Уточняет вопрос": "Qaysi savolga qo‘shimcha",
     "Вопросы анкеты, по которым построены таблицы": "Jadvallar tuzilgan anketa savollari", "Свободные койки": "Bo‘sh o‘rinlar", "Занятость, %": "Band qilinganlik, %",
 }
 UZ_ORG = "O‘zbekiston Respublikasi Sog‘liqni saqlash vazirligi"
@@ -443,6 +444,53 @@ def _leadership(ws, b: dict, L, lang: str, org: str, title: str, period: str) ->
     ws.oddFooter.center.text = L("Страница &P из &N")
 
 
+def _ems_sheet(ws5, eo: dict, filters: str, org: str, period: str, lang: str) -> None:
+    """The sheet of the ambulance service: a row per region with the sums of the period, the total row and the signatures."""
+    L = tr(lang)
+    eq = [(q["code"], (lat(q["short_uz"] or q["name_uz"]) if lang == "uz" and (q["short_uz"] or q["name_uz"]) else (q["short_ru"] or q["name_ru"]))) for q in eo["questions"]]
+    heads5 = ["№", L("Регион"), L("Дней с отчётом")] + [x for _, x in eq] + [L("Доля ОРВИ, %")]
+    r0 = _sheet_title(ws5, L("Скорая помощь: вызовы и госпитализации по регионам"), period, filters, org, len(heads5), lang)
+    nm5 = lambda x: (lat(x["name_uz"]) if lang == "uz" and x["name_uz"] else x["name"])
+    body5 = [[i, nm5(x), x["reported_days"]] + [x["values"].get(code, 0) if x["reported_days"] else "" for code, _ in eq] + [x["share"] if x["share"] is not None else ""] for i, x in enumerate(eo["rows"], 1)]
+    tc = eo["total"]
+    total5 = ["", L("ИТОГО"), f"{eo['reported']}/{eo['regions']}"] + [tc.get(code, 0) for code, _ in eq] + [round(100 * tc.get("ems_orvi", 0) / tc["ems_calls"], 1) if tc.get("ems_calls") else ""]
+    end = _table(ws5, r0, heads5, body5, total5, [5, 30, 12] + [14] * (len(heads5) - 3), 48)
+    _signatures(ws5, end, len(heads5), lang)
+    _print(ws5, r0, len(heads5), lang=lang)
+
+
+def ems_xlsx(c, user, d1, d2, region_id=None, lang: str = "ru") -> bytes:
+    """The Excel of the page «Скорая помощь»: the sums by region for the period and the course by days (the figures of the ambulance service only: they are never added to the hospitals')."""
+    from . import ems as _ems
+    L = tr(lang)
+    eo = _ems.overview(c, user, d1, d2, region_id)
+    d1, d2 = eo["d1"], eo["d2"]                                                                  # the page shows the day that is due when the period is only «today»
+    st = all_settings(c)
+    org, period = org_title(st, lang), d1 if d1 == d2 else f"{d1} — {d2}"
+    filters = describe(c, region_id, None, None, lang)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = L("Скорая помощь")
+    _ems_sheet(ws, eo, filters, org, period, lang)
+    ws.cell(row=ws.max_row + 2, column=1, value=L("Числа скорой помощи не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.")).font = Font(italic=True, size=10)
+    eq = [(q["code"], (lat(q["short_uz"] or q["name_uz"]) if lang == "uz" and (q["short_uz"] or q["name_uz"]) else (q["short_ru"] or q["name_ru"]))) for q in eo["questions"]]
+    ws2 = wb.create_sheet(L("Динамика"))
+    heads = [L("Дата"), L("Регионов с отчётом")] + [x for _, x in eq] + [L("Доля ОРВИ, %")]
+    r0 = _sheet_title(ws2, L("Скорая помощь: динамика по дням"), period, filters, org, len(heads), lang)
+    body = []
+    for x in eo["series"]:
+        if x["date"] < d1 or not x["n"]:
+            continue
+        v = x["values"]
+        body.append([x["date"], x["n"]] + [v.get(code, 0) for code, _ in eq] + [round(100 * v.get("ems_orvi", 0) / v["ems_calls"], 1) if v.get("ems_calls") else ""])
+    end = _table(ws2, r0, heads, body, None, [14, 12] + [14] * (len(heads) - 2), 48)
+    _signatures(ws2, end, len(heads), lang)
+    _print(ws2, r0, len(heads), lang=lang)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def xlsx(c, user, d1, d2, region_id=None, district_id=None, facility_id=None, kind: str = "custom", lang: str = "ru") -> bytes:
     """The Excel workbook (three sheets). lang is 'ru' (the original wording) or 'uz' (Uzbek in Latin: titles, sheet names, headers, names of the territories)."""
     L = tr(lang)
@@ -500,18 +548,7 @@ def xlsx(c, user, d1, d2, region_id=None, district_id=None, facility_id=None, ki
     _print(ws3, r0, len(heads3), lang=lang)
     # ---- sheet: the ambulance service (a second source: beside the hospitals, never added to them)
     from . import ems as _ems
-    eo = _ems.overview(c, user, d1, d2, region_id)
-    ws5 = wb.create_sheet(L("Скорая помощь"))
-    eq = [(q["code"], (lat(q["short_uz"] or q["name_uz"]) if lang == "uz" and (q["short_uz"] or q["name_uz"]) else (q["short_ru"] or q["name_ru"]))) for q in eo["questions"]]
-    heads5 = ["№", L("Регион"), L("Дней с отчётом")] + [x for _, x in eq] + [L("Доля ОРВИ, %")]
-    r0 = _sheet_title(ws5, L("Скорая помощь: вызовы и госпитализации по регионам"), period, b["filters"], org, len(heads5), lang)
-    nm5 = lambda x: (lat(x["name_uz"]) if lang == "uz" and x["name_uz"] else x["name"])
-    body5 = [[i, nm5(x), x["reported_days"]] + [x["values"].get(code, 0) if x["reported_days"] else "" for code, _ in eq] + [x["share"] if x["share"] is not None else ""] for i, x in enumerate(eo["rows"], 1)]
-    tc = eo["total"]
-    total5 = ["", L("ИТОГО"), f"{eo['reported']}/{eo['regions']}"] + [tc.get(code, 0) for code, _ in eq] + [round(100 * tc.get("ems_orvi", 0) / tc["ems_calls"], 1) if tc.get("ems_calls") else ""]
-    end = _table(ws5, r0, heads5, body5, total5, [5, 30, 12] + [14] * (len(heads5) - 3), 48)
-    _signatures(ws5, end, len(heads5), lang)
-    _print(ws5, r0, len(heads5), lang=lang)
+    _ems_sheet(wb.create_sheet(L("Скорая помощь")), _ems.overview(c, user, d1, d2, region_id), b["filters"], org, period, lang)
     # ---- sheet 4: the questions: which wording stands behind the head of a column
     ws4 = wb.create_sheet(L("Вопросы"))
     heads4 = ["№", L("Название в таблицах"), L("Формулировка вопроса"), L("Уточняет вопрос")]
