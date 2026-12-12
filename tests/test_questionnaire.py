@@ -245,3 +245,19 @@ def test_return_old_form_returns_only_the_reports_sent_before_the_update(client)
     assert status(old)["status"] == "returned" and "заново" in status(old)["return_reason"]
     assert status(new)["status"] == "sent"                                          # sent after the update: stays
     assert cli.return_old_form("2026-02-10", apply=True) == 0                       # a second run finds nothing more
+
+
+def test_return_old_form_conflicts_only(client):
+    from app import cli
+    from app.db import tx
+    bad, ok = make_facility(1, fac="Противоречие"), make_facility(1, fac="Без противоречия")
+    put_report(bad, "2026-02-11")
+    put_report(ok, "2026-02-11")
+    with tx() as c:
+        c.execute("UPDATE reports SET submitted_at='2026-02-11 07:00:00'")
+        c.execute("UPDATE report_values SET value=999 WHERE code='severe' AND report_id=(SELECT id FROM reports WHERE facility_id=?)", (bad,))
+        c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('questionnaire_v7', '2026-02-11 09:00:00')")
+    assert cli.return_old_form("2026-02-11", apply=True, conflicts_only=True) == 0
+    with tx() as c:
+        st = {r["facility_id"]: r["status"] for r in c.execute("SELECT facility_id, status FROM reports")}
+    assert st[bad] == "returned" and st[ok] == "sent"

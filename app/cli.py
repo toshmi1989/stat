@@ -1,4 +1,4 @@
-"""Command line: python -m app.cli init | password LOGIN | backup | verify | notify [--force] [--dry] | clear-data [--keep-facilities] [--yes] | return-old-form [--date YYYY-MM-DD] [--apply]"""
+"""Command line: python -m app.cli init | password LOGIN | backup | verify | notify [--force] [--dry] | clear-data [--keep-facilities] [--yes] | return-old-form [--date YYYY-MM-DD] [--conflicts-only] [--apply]"""
 import sys
 
 from . import auth, backup, notify
@@ -34,7 +34,7 @@ def main(argv: list[str]) -> int:
         return demo()
     if cmd == "return-old-form":
         d = argv[argv.index("--date") + 1] if "--date" in argv and argv.index("--date") + 1 < len(argv) else None
-        return return_old_form(d, apply="--apply" in argv)
+        return return_old_form(d, apply="--apply" in argv, conflicts_only="--conflicts-only" in argv)
     if cmd == "clear-data":
         return clear_data(keep_facilities="--keep-facilities" in argv, yes="--yes" in argv)
     print(__doc__)
@@ -46,8 +46,9 @@ NOTE = {"ru": "↩️ Отчёт за {d} ({f}) возвращён: анкета
         "uz": "↩️ {d} учун ҳисобот ({f}) қайтарилди: анкета янгиланди, маълумотларни қайтадан киритинг (22 та савол)."}
 
 
-def return_old_form(d: str | None, apply: bool = False) -> int:
+def return_old_form(d: str | None, apply: bool = False, conflicts_only: bool = False) -> int:
     """The reports sent BEFORE the questionnaire of 22 questions came in (the time is in settings.questionnaire_v7) mean other things by «severe»/«extreme» and lack the new answers.
+    With conflicts_only only those whose figures contradict the new questionnaire are taken: a part («из них») bigger than its whole (the parent_code of the question), the rest only lack the new answers.
     Dry run by default: prints who would be returned; with --apply returns them for correction and tells the responsible people in Telegram."""
     from . import bot, reports, tg
     from .db import today
@@ -61,9 +62,17 @@ def return_old_form(d: str | None, apply: bool = False) -> int:
             return 1
         rows = c.execute("SELECT r.id, r.submitted_at, r.facility_id, f.name_ru AS fname FROM reports r JOIN facilities f ON f.id=r.facility_id WHERE r.report_date=? AND r.status='sent' AND r.submitted_at<? ORDER BY r.submitted_at",
                          (d, mark["value"])).fetchall()
-        print(f"Отчёты за {d}, поданные до обновления анкеты ({mark['value']}): {len(rows)}")
+        pairs = c.execute("SELECT code, parent_code FROM indicators WHERE active=1 AND parent_code<>''").fetchall()
+        kept = []
         for r in rows:
-            print(f"  {r['submitted_at']}  {r['fname']}")
+            vals = {v["code"]: v["value"] for v in c.execute("SELECT code, value FROM report_values WHERE report_id=?", (r["id"],))}
+            bad = [f"{p['code']} {vals[p['code']]} > {p['parent_code']} {vals[p['parent_code']]}" for p in pairs if p["code"] in vals and p["parent_code"] in vals and vals[p["code"]] > vals[p["parent_code"]]]
+            if bad or not conflicts_only:
+                kept.append((r, "; ".join(bad)))
+        print(f"Отчёты за {d}, поданные до обновления анкеты ({mark['value']}): {len(rows)}" + (f"; из них с противоречиями: {len(kept)}" if conflicts_only else ""))
+        rows = [r for r, _ in kept]
+        for r, bad in kept:
+            print(f"  {r['submitted_at']}  {r['fname']}" + (f"  [{bad}]" if bad else ""))
             if apply:
                 reports.return_for_correction(c, r["id"], REASON_RU, by)
                 for a in c.execute("SELECT a.tg_id, COALESCE(u.lang,'ru') AS lang FROM assignments a LEFT JOIN tg_users u ON u.tg_id=a.tg_id WHERE a.facility_id=? AND a.active=1", (r["facility_id"],)).fetchall():
