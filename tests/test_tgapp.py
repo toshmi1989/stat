@@ -167,15 +167,23 @@ def test_a_report_that_is_past_its_window_cannot_be_changed_from_the_page(web):
     assert call(web, "submit", 970, facility_id=f, date="2026-02-10", values=dict(FULL, visits=70)).status_code == 409
 
 
-def test_the_button_of_the_bot_opens_the_page_when_the_address_is_set(client, env):
-    from app import bot
-    assert "web_app" not in str(bot.main_kb("ru", True))                                   # no address: the chat questions as before
+def test_the_button_of_the_bot_opens_the_page_when_the_address_is_set(client, env, monkeypatch):
+    from app import bot, tg
+    from app.db import tx
+    a = make_facility(1, "Район А", "А1")
+    person(950, a)
+    sent = []
+    monkeypatch.setattr(tg, "send", lambda chat, text, markup=None: sent.append((text, markup)) or (True, ""))
+    assert "web_app" not in str(bot.main_kb("ru", True))                                   # the menu is a keyboard: a page opened from it gets no data about the person, so it never carries the page
+    with tx() as c:
+        bot.begin_submit(c, c.execute("SELECT * FROM tg_users WHERE tg_id=?", (str(BASE + 950),)).fetchone(), str(BASE + 950), True)
+    assert "web_app" not in str(sent[-1][1])                                               # no address: the chat questions as before
     assert client.put("/api/settings", json={"webapp_url": "http://insecure.example"}).status_code == 400
     assert client.put("/api/settings", json={"webapp_url": "https://flu.example.uz/tg"}).status_code == 200
-    kb = bot.main_kb("ru", True)["keyboard"]
-    assert kb[0][0]["web_app"] == {"url": "https://flu.example.uz/tg"} and "web_app" not in str(bot.main_kb("ru", False))     # a person without access gets no such button
+    with tx() as c:
+        bot.begin_submit(c, c.execute("SELECT * FROM tg_users WHERE tg_id=?", (str(BASE + 950),)).fetchone(), str(BASE + 950), True)
+    assert sent[-1][1]["inline_keyboard"][0][0]["web_app"] == {"url": "https://flu.example.uz/tg"}       # the inline button of a message does hand the data over
     assert client.put("/api/settings", json={"webapp_url": ""}).status_code == 200
-    assert "web_app" not in str(bot.main_kb("ru", True))
 
 
 def test_the_facility_picked_is_pinned_to_the_person_opened_next_time_and_gets_the_reminders(web):

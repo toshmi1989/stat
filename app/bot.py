@@ -14,7 +14,7 @@ T = {
     "ru": {
         "hello": "Здравствуйте, <b>{name}</b>!\nЭто бот ежедневной отчётности по гриппу и ОРВИ.", "pick": "Выберите действие в меню ниже.",
         "no_access": "У вас отсутствуют права доступа для отправки отчётности. Если ваш номер телефона внесён в список ответственных, нажмите «📱 Отправить мой номер телефона»: доступ откроется сразу. Либо отправьте запрос администратору на предоставление доступа.",
-        "m_submit": "📝 Отправить ежедневную сводку", "m_fac": "🏥 Мои учреждения", "m_status": "📊 Статус отчётности", "m_hist": "🗂 История отправленных отчётов",
+        "web_open": "Откройте форму сводки — нажмите кнопку ниже.", "web_btn": "📝 Открыть форму", "m_submit": "📝 Отправить ежедневную сводку", "m_fac": "🏥 Мои учреждения", "m_status": "📊 Статус отчётности", "m_hist": "🗂 История отправленных отчётов",
         "m_req": "🔑 Запросить доступ", "m_help": "❓ Помощь", "m_lang": "🌐 Til / Язык", "m_rights": "📋 Мои права доступа",
         "help": "<b>Как пользоваться</b>\n📝 «Отправить ежедневную сводку» — заполнить форму по вашему учреждению: бот спросит каждый показатель.\n📊 «Статус отчётности» — отправлен ли отчёт сегодня.\n🗂 «История» — ваши прошлые отчёты.\n🔑 «Запросить доступ» — если нужного учреждения нет в списке.\nОтмена в любой момент: кнопка «✖ Отмена».",
         "pick_region": "Выберите <b>регион</b>:", "pick_district": "Регион: <b>{region}</b>\nВыберите <b>район</b>:", "pick_facility": "Район: <b>{district}</b>\nВыберите <b>учреждение</b>:",
@@ -39,7 +39,7 @@ T = {
     "uz": {
         "hello": "Ассалому алайкум, <b>{name}</b>!\nБу грипп ва ОРВИ бўйича кундалик ҳисобот боти.", "pick": "Қуйидаги менюдан танланг.",
         "no_access": "Сизда ҳисобот юбориш учун рухсат йўқ. Агар телефон рақамингиз масъул шахслар рўйхатига киритилган бўлса, «📱 Телефон рақамимни юбориш» тугмасини босинг: рухсат дарҳол очилади. Ёки администраторга рухсат бериш сўровини юборинг.",
-        "m_submit": "📝 Кундалик маълумот юбориш", "m_fac": "🏥 Менинг муассасаларим", "m_status": "📊 Ҳисобот ҳолати", "m_hist": "🗂 Юборилган ҳисоботлар тарихи",
+        "web_open": "Ҳисобот шаклини очинг — қуйидаги тугмани босинг.", "web_btn": "📝 Шаклни очиш", "m_submit": "📝 Кундалик маълумот юбориш", "m_fac": "🏥 Менинг муассасаларим", "m_status": "📊 Ҳисобот ҳолати", "m_hist": "🗂 Юборилган ҳисоботлар тарихи",
         "m_req": "🔑 Рухсат сўраш", "m_help": "❓ Ёрдам", "m_lang": "🌐 Til / Язык", "m_rights": "📋 Менинг рухсатларим",
         "help": "<b>Қандай фойдаланиш</b>\n📝 «Кундалик маълумот юбориш» — муассасангиз бўйича шаклни тўлдиринг: бот ҳар бир кўрсаткични сўрайди.\n📊 «Ҳисобот ҳолати» — бугун ҳисобот юборилганми.\n🗂 «Тарих» — олдинги ҳисоботларингиз.\n🔑 «Рухсат сўраш» — керакли муассаса рўйхатда бўлмаса.\nИстаган пайтда бекор қилиш: «✖ Бекор қилиш» тугмаси.",
         "pick_region": "<b>Вилоятни</b> танланг:", "pick_district": "Вилоят: <b>{region}</b>\n<b>Туманни</b> танланг:", "pick_facility": "Туман: <b>{district}</b>\n<b>Муассасани</b> танланг:",
@@ -251,8 +251,7 @@ _PHONE_UNKNOWN: contextvars.ContextVar = contextvars.ContextVar("phone_unknown",
 
 def main_kb(lang: str, has_access: bool) -> dict:
     """The menu. «Yordam» (help), «Mening muassasalarim» (my facilities) and «Yuborilgan hisobotlar tarixi» (history) are not drawn any more; the commands and the old buttons still work."""
-    app_url = webapp_url()
-    rows = [[{"text": t(lang, "m_submit"), "web_app": {"url": app_url}} if app_url and has_access else {"text": t(lang, "m_submit")}], [{"text": t(lang, "m_status")}, {"text": t(lang, "m_dl")}], [{"text": t(lang, "m_req")}, {"text": t(lang, "m_lang")}]]
+    rows = [[{"text": t(lang, "m_submit")}], [{"text": t(lang, "m_status")}, {"text": t(lang, "m_dl")}], [{"text": t(lang, "m_req")}, {"text": t(lang, "m_lang")}]]
     if not has_access:
         rows = [[{"text": t(lang, "m_req")}], [{"text": t(lang, "m_rights")}, {"text": t(lang, "m_lang")}]]
     if _PHONE_UNKNOWN.get():
@@ -588,6 +587,9 @@ def begin_submit(c, user, chat, has) -> None:
         if ems_regs:
             return ems_begin(c, user, chat, has)
         return tg.send(chat, t(lang, "no_access"), main_kb(lang, has))
+    url = webapp_url()
+    if url and not ems_regs:      # Telegram gives a page opened from a button of the keyboard no data about the person (initData is empty): the page must be opened by an inline button of a message
+        return tg.send(chat, t(lang, "web_open"), ik([[{"text": t(lang, "web_btn"), "web_app": {"url": url}}]]))
     if ems_regs:                                                                  # a person who sends both: the choice
         rows = [[btn("🚑 " + nm(r, lang)[:55], f"em:r:{r['id']}")] for r in ems_regs] + [[btn(t(lang, "my_region", name=nm(r, lang))[:60], f"sr:{r['id']}")] for r in regs] + [[btn(nm(f, lang)[:60], f"sf:{f['id']}")] for f in facs]
         return tg.send(chat, t(lang, "pick_fac_submit"), ik(rows))
