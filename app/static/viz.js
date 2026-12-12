@@ -122,8 +122,8 @@ async function occWindow(row, d1, d2) {
     if (!has("beds_flu") || !has("beds_occupied")) return "";
     const tot = Math.max(v.beds_flu, occ + (v.beds_free || 0), 1), free = Math.max(Math.min(v.beds_free || 0, tot - occ), 0), rest = Math.max(tot - occ - free, 0), p = x => (100 * x / tot).toFixed(1) + "%";
     return `<div class="ow-part"><div class="ow-pl"><span>${T("Занято больными гриппа и ОРВИ")}</span><b>${nz(occ)}</b></div>
-      <div class="ow-track ow-split" title="${esc(T("занято {a} · свободно {b} · остальные {c}", { a: occ, b: free, c: rest }))}"><i class="b-${cls}" style="left:0;width:${p(occ)}"></i><i class="b-free" style="left:${p(occ)};width:${p(free)}"></i></div>
-      <div class="ow-lg"><span><i class="b-${cls}"></i>${T("занято")} ${nz(occ)}</span><span><i class="b-free"></i>${T("свободно")} ${nz(free)}</span>${rest ? `<span><i class="b-rest"></i>${T("остальные")} ${nz(rest)}</span>` : ""}</div></div>`;
+      <div class="ow-track ow-split" title="${esc(T("занято {a} · свободно {b} · не учтено в отчётах {c}", { a: occ, b: free, c: rest }))}"><i class="b-${cls}" style="left:0;width:${p(occ)}"></i><i class="b-free" style="left:${p(occ)};width:${p(free)}"></i></div>
+      <div class="ow-lg"><span><i class="b-${cls}"></i>${T("занято")} ${nz(occ)}</span><span><i class="b-free"></i>${T("свободно")} ${nz(free)}</span>${rest ? `<span title="${esc(T("Койки для гриппа и ОРВИ, которых нет ни среди занятых, ни среди свободных: учреждение не заполнило «занято» или «свободно», либо часть коек закрыта или в резерве. Это пробел в отчётах, а не отдельная группа коек."))}" style="cursor:help"><i class="b-rest"></i>${T("не учтено в отчётах")} ${nz(rest)} <span class="muted">ⓘ</span></span>` : ""}</div></div>`;
   };
   const beds = card("🛏", T("Койки"), v.beds_total, T("всего коек"),
     (has("beds_flu") ? bar(v.beds_flu, v.beds_total, T("для гриппа и ОРВИ")) : "") + use() + li("beds_icu", T("из них реанимационные")) + li("beds_children", T("из них для детей")));
