@@ -303,10 +303,13 @@ details>summary{cursor:pointer}
 .ow-track{position:relative;height:12px;background:var(--grey);border-radius:6px;overflow:hidden}.ow-track>i{position:absolute;left:0;top:0;height:100%}
 .b-pri{background:var(--pri)}.b-normal{background:var(--ok)}.b-elevated{background:var(--warn)}.b-critical{background:var(--bad)}
 .ow-more{margin-top:14px;font-size:13px}.ow-more summary{cursor:pointer;color:var(--pri);font-weight:600}
-.ow-bars{display:grid;gap:6px;margin-top:8px}.ow-row{display:grid;grid-template-columns:minmax(110px,215px) 1fr 52px 84px;gap:8px;align-items:center;font-size:13px}
+.ow-bars{display:grid;gap:6px;margin-top:8px;max-height:46vh;overflow:auto;padding-right:4px}.ow-row{display:grid;grid-template-columns:minmax(110px,215px) 1fr 52px 84px;gap:8px;align-items:center;font-size:13px}
 .ow-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ow-row>b{text-align:right}.ow-row>em{font-style:normal;font-size:12px;color:var(--mut);text-align:right}
+.ow-split{display:block}.b-free{background:#9bd8b5}.b-rest{background:var(--line)}
+.ow-lg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px;font-size:12px;color:var(--mut)}.ow-lg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.ow-row.none{grid-template-columns:minmax(110px,215px) 1fr}.ow-row.none>span{color:var(--mut)}.ow-row.none>em{font-size:12px;text-align:left}
 .ow-foot{margin-top:16px;padding-top:10px;border-top:1px solid var(--line)}
-@media (max-width:760px){.ow-cards{grid-template-columns:1fr}.ow-head{flex-direction:column}.ow-row{grid-template-columns:1fr 52px}.ow-row>span{grid-column:1/-1}.ow-row>em{display:none}}
+@media (max-width:760px){.ow-cards{grid-template-columns:1fr}.ow-head{flex-direction:column}.ow-row{grid-template-columns:1fr 52px}.ow-row>span{grid-column:1/-1}.ow-row>em{display:none}.ow-row.none{grid-template-columns:1fr}.ow-row.none>em{display:block}}
 
 .sevs{display:grid;gap:12px;margin-top:8px}.sev-h{display:flex;justify-content:space-between;align-items:baseline;font-size:14px}.sev-h b{font-size:18px}
 .sev-t{height:8px;border-radius:6px;background:var(--grey);overflow:hidden;margin:4px 0}.sev-t i{display:block;height:100%;border-radius:6px;background:var(--pri)}.sev-t i.bad{background:var(--bad)}.sev-t i.warn{background:var(--warn)}
