@@ -313,3 +313,29 @@ def test_a_period_of_only_today_shows_the_day_that_is_due(client):
     assert week["shifted"] is False and week["total"]["ems_calls"] == 100                         # a longer period is as it was
     old = client.get(f"/api/ems?d1={(t0 - timedelta(days=3)).isoformat()}&d2={(t0 - timedelta(days=3)).isoformat()}").json()
     assert old["shifted"] is False and old["total"]["ems_calls"] == 0                               # a day in the past is that day
+
+
+def test_the_excel_of_the_page_has_the_sums_by_region_and_the_days(client):
+    import io
+    import openpyxl
+    from app.db import today
+    t0 = today()
+    d0, d1 = (t0 - timedelta(days=2)).isoformat(), (t0 - timedelta(days=1)).isoformat()
+    _rep(1, d0, 100, 20, 2)
+    _rep(1, d1, 200, 80, 5)
+    _rep(2, d1, 50, 10, 1)
+    r = client.get(f"/api/ems/export.xlsx?d1={d0}&d2={d1}")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.openxmlformats") and f"skoraya_{d0}_{d1}.xlsx" in r.headers["content-disposition"]
+    wb = openpyxl.load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Скорая помощь", "Динамика"]
+    rows = [[c for c in row] for row in wb["Скорая помощь"].iter_rows(values_only=True)]
+    reg = next(x for x in rows if x[1] == "Республика Каракалпакстан")
+    assert reg[2] == 2 and reg[3] == 300 and reg[4] == 100 and reg[-1] == 33.3                   # the days with a report, the calls, the ARVI calls, the share
+    total = next(x for x in rows if x[1] == "ИТОГО")
+    assert total[3] == 350 and total[4] == 110
+    days = [x for x in wb["Динамика"].iter_rows(values_only=True) if x[0] in (d0, d1)]
+    assert [(x[0], x[1], x[2]) for x in days] == [(d0, 1, 100), (d1, 2, 250)]                   # by days: how many regions sent and the calls
+    assert client.get(f"/api/ems/export.xlsx?d1={d0}&d2={d1}&region_id=2").status_code == 200   # a single region
+    client.cookies.set("lang", "uz")
+    uz = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/ems/export.xlsx?d1={d0}&d2={d1}").content))
+    assert uz.sheetnames == ["Tez yordam", "Dinamika"]
