@@ -404,6 +404,23 @@ def api_ems_export(request: Request, region_id: int | None = None):
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@app.get("/api/ems/reports.xlsx")
+def api_ems_reports(request: Request, region_id: int | None = None):
+    """All the summaries of the ambulance service of the period, a day on its own sheet (the days on which something was sent)."""
+    u = me(request)
+    d1, d2 = period(request)
+    lang = web_lang(request)
+    c = connect()
+    try:
+        data = exports.ems_reports_xlsx(c, u, d1, d2, region_id, lang)
+        audit(c, "export", "ems_reports", "xlsx", {"d1": d1, "d2": d2, "region_id": region_id})
+        c.commit()
+    finally:
+        c.close()
+    name = f"{'tez_yordam_hisobotlar' if lang == 'uz' else 'skoraya_otchety'}_{d1}_{d2}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.get("/api/ems/template.xlsx")
 def api_ems_template(request: Request):
     """The Excel form of the summary of the ambulance service (the date at the top, a row per region)."""
