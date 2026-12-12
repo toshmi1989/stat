@@ -141,13 +141,6 @@ function kpiValue(key, k) {
   return t[key] == null ? "—" : `<span data-count="${t[key]}">${num(t[key])}</span>`;
 }
 // the severity of the patients who are in hospital now: three blocks, each with the pregnant women and the children among them
-function sevCard(t) {
-  if (t.beds_occupied == null) return "";
-  const tot = t.beds_occupied || 0, rows = [["extreme", T("Крайне тяжёлые"), "bad"], ["severe", T("Тяжёлые"), "warn"], ["moderate", T("Средней тяжести"), "pri"]].filter(([k]) => t[k] != null);
-  if (!rows.length) return "";
-  return `<div class="card vcard"><h3>${T("Тяжесть состояния больных в стационаре")}</h3><div class="sevs">${rows.map(([k, l, tone]) => { const n = t[k] || 0, p = tot ? Math.round(1000 * n / tot) / 10 : 0;
-    return `<div class="sev"><div class="sev-h"><span>${l}</span><b>${num(n)}</b></div><div class="sev-t"><i class="${tone}" style="width:${clamp(p, 0, 100)}%"></i></div><div class="muted sm">${T("{p}% от всех в стационаре", { p: num(p) })} · ${T("беременные")} ${num(t[k + "_pregnant"])} · ${T("дети")} ${num(t[k + "_children"])}</div></div>`; }).join("")}</div></div>`;
-}
 async function dashboard(silent) {
   const nav = NAVID;                                         // this page's number: a late answer after the person moved on must not draw over the new page
   silent = silent === true;                                   // a refresh from the pulse: the same page, patched in place
@@ -171,9 +164,7 @@ async function dashboard(silent) {
     <div class="topgrid">${mapCard()}<div class="sidecol">
       ${NO_OCC ? `<div class="card vcard"><h3>${T("Койки")}</h3><div class="cap" style="margin-top:8px">${T("Выделено коек для гриппа и ОРВИ: <b>{b}</b>", { b: num(t.beds_flu) })}<br>${T("Всего коек в учреждениях: <b>{n}</b>", { n: num(t.beds_total) })}</div></div>`
         : `<div class="card vcard"><h3>${T("Загрузка коек")} ${infoBtn("ib-gauge")}</h3><div class="infobox" id="ib-gauge" hidden>${occRule(t)}</div>${gaugeChart(t.occupancy, th)}<div class="cap">${T("В стационаре <b>{a}</b> больных на <b>{b}</b> коек для гриппа и ОРВИ", { a: num(t.beds_occupied), b: num(t.beds_flu) })}${t.beds_free != null ? ` · ${T("свободно <b>{c}</b>", { c: num(t.beds_free) })}` : ""}<div class="muted sm" style="margin-top:6px">${T("Всего коек в учреждениях: <b>{n}</b> — в расчёт загрузки не входят", { n: num(t.beds_total) })}</div></div></div>`}
-      <div class="card vcard"><h3>${T("Поступили и выписаны")}</h3>${flowCard(t.visits_flu_inp ?? t.hosp, t.disch)}<div class="muted sm" style="margin-top:6px">${T("Поступили — госпитализированы с гриппом и ОРВИ; выписаны — все выписанные больные.")}</div></div>${sevCard(t)}</div></div>
-    <div id="alerts" data-keep></div>
-    <div id="emscard" data-keep></div>
+      <div class="card vcard"><h3>${T("Поступили и выписаны")}</h3>${flowCard(t.visits_flu_inp ?? t.hosp, t.disch)}<div class="muted sm" style="margin-top:6px">${T("Поступили — госпитализированы с гриппом и ОРВИ; выписаны — все выписанные больные.")}</div></div></div></div>
     ${NO_OCC ? dynCard : `<div class="grid2"><div class="card"><h2>${T("Нагрузка по регионам")} ${infoBtn("ib-tiles")}</h2><div class="infobox" id="ib-tiles" hidden>${occRule(t)}</div><p class="muted sm" style="margin:0 0 8px">${T("% — больные в стационаре от коек, выделенных для гриппа и ОРВИ. Нажмите на плитку — подробный расчёт.")}</p><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div>${dynCard}</div>`}
     <div class="card"><div class="row"><h2>${T("Регионы")}</h2><div class="seg" id="rt-v"><button data-v="data" class="${RT_VIEW === "data" ? "on" : ""}">${T("Показатели")}</button><button data-v="sum" class="${RT_VIEW === "sum" ? "on" : ""}">${T("Сводка")}</button><button data-v="ems" class="${RT_VIEW === "ems" ? "on" : ""}">🚑 ${T("Скорая")}</button></div><input id="rt-q" placeholder="${T("Поиск")}" class="right"></div><div class="scroll-x" id="rt" data-keep></div></div>
     <div class="grid2">${rankCard}
@@ -182,20 +173,9 @@ async function dashboard(silent) {
   if (!silent) countUp($("#dash"));
   tilt($("#dash"));
   const rem = $("#remind"); if (rem) rem.onclick = () => remindDlg(dash.requested);
-  api("/api/alerts").then(a => $("#alerts") && ($("#alerts").innerHTML = a.items.slice(0, 6).map(x => `<div class="alert ${x.level}">${esc(TS(x.text))}</div>`).join("") + (a.items.length > 6 ? `<p class="muted sm">${T("Ещё предупреждений: {n} (раздел «Прогноз»)", { n: a.items.length - 6 })}</p>` : ""))).catch(fail);
   const [u1, u2] = dash.fallback ? [dash.used_date, dash.used_date] : [d1, d2];   // tables follow the day the KPI cards show
   $("#rt-v").onclick = e => { const b = e.target.closest("[data-v]"); if (!b || b.dataset.v === RT_VIEW) return; RT_VIEW = b.dataset.v; document.querySelectorAll("#rt-v button").forEach(x => x.classList.toggle("on", x === b)); loadTable(u1, u2); };
-  loadEms(u1, u2, silent); loadTable(u1, u2, silent); loadDyn(silent); loadHD(silent); loadBeds(u1, u2, silent); loadViz(u1, u2, silent);
-}
-// the card of the ambulance service on the dashboard: a few figures and the way to the page
-async function loadEms(d1, d2, silent) {
-  try {
-    const r = await api("/api/ems?" + qs({ d1, d2, region_id: F.region_id })); if (!$("#emscard")) return;
-    const t = r.total, g = r.growth, share = t.ems_calls ? Math.round(1000 * (t.ems_orvi || 0) / t.ems_calls) / 10 : null;
-    H($("#emscard"), silent).innerHTML = `<a class="card emsmini" href="#/ems"><div class="row"><h3 style="margin:0">🚑 ${T("Скорая помощь")} <small class="muted">${emsPeriod(r)}</small></h3><span class="muted sm right">${T("Сдали за {d}", { d: (d => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "")(r.due_date) })}: <b>${r.sent_due}/${r.regions}</b></span></div>
-      <div class="emsrow"><div><b>${num(t.ems_calls)}</b><span>${T("Вызовов всего")}</span></div><div><b>${num(t.ems_orvi)}${share != null ? ` <small>(${num(share)}%)</small>` : ""}</b><span>${T("ОРВИ и температура")}</span></div>
-        <div><b>${num(t.ems_hosp)}</b><span>${T("Госпитализации скорой")}</span></div>${g.pct != null ? `<div><b class="${g.pct >= 30 ? "bad-t" : ""}">${g.pct > 0 ? "+" : ""}${g.pct}%</b><span>${T("ОРВИ: 3 дня к предыдущим")}</span></div>` : ""}</div></a>`;
-  } catch (e) { /* the card is optional */ }
+  loadTable(u1, u2, silent); loadDyn(silent); loadHD(silent); loadBeds(u1, u2, silent); loadViz(u1, u2, silent);
 }
 async function loadViz(d1, d2, silent) {
   try {
