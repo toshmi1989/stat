@@ -23,7 +23,7 @@
       errs: "Проверьте числа", warns: "Обратите внимание", saved: "Отчёт отправлен", savedFix: "Исправления отправлены", thanks: "Спасибо! Данные учтены.", late: "Отчёт принят с опозданием.", close: "Закрыть", again: "Отправить за другой день или учреждение",
       note: "Сообщение для Министерства", noteHint: "Необязательно. Конфиденциально: видит только Министерство.", noteAdd: "Добавить сообщение", noteSent: "Сообщение для Министерства отправлено.",
       pinned: "Учреждение закреплено за вами", pinnedSub: "Напоминания о сводке придут только по нему.", pinnedCard: "Это учреждение закреплено за вами", pinnedCardSub: "В следующий раз страница откроется на нём сразу, а напоминания о несданной сводке придут только по нему. Сменить можно вверху страницы.",
-      fill: "Заполните все поля", ver: "версия {n}", net: "Нет связи. Проверьте интернет и повторите.", ambOver: "Амбулаторных ({a}) больше, чем всех обращений с гриппом и ОРВИ ({f}). Исправьте: амбулаторных не может быть больше.",
+      fill: "Заполните все поля", ver: "версия {n}", net: "Нет связи. Проверьте интернет и повторите.", ambOver: "Амбулаторных ({a}) больше, чем обращений с гриппом и ОРВИ ({f}). Амбулаторные — часть именно этих {f}, а не всех обращений. Уменьшите амбулаторных или проверьте число обращений с гриппом и ОРВИ выше.", ambHint: "Только из больных гриппом и ОРВИ (выше: {f}), а не из всех обращений",
       vzFlu: "Койки для гриппа и ОРВИ", vzFluOf: "{a} из {b} ({p}%)", vzShare: "Грипп и ОРВИ среди всех обращений", vzAmb: "Амбулаторно", vzInp: "В стационар", vzLoad: "Загрузка стационара", vzLoadNote: "{a} больных на {b} коек для гриппа",
       vzNoBeds: "Койки для гриппа не указаны", sevExtreme: "Крайне тяжёлые", sevSevere: "Тяжёлые", sevModerate: "Средней тяжести", sevRest: "Не распределено", vzOver: "по тяжести указано больше, чем лежит в стационаре",
       vzOut: "Занято {a} + свободно {b} = {c} из {d}", kVisits: "Обращения (грипп, ОРВИ)", kIn: "В стационаре", kLoad: "Загрузка",
@@ -40,7 +40,7 @@
       errs: "Sonlarni tekshiring", warns: "Diqqat qiling", saved: "Hisobot yuborildi", savedFix: "Tuzatishlar yuborildi", thanks: "Rahmat! Ma’lumotlar hisobga olindi.", late: "Hisobot kechikib qabul qilindi.", close: "Yopish", again: "Boshqa kun yoki muassasa uchun yuborish",
       note: "Vazirlikka xabar", noteHint: "Majburiy emas. Maxfiy: faqat Vazirlik ko‘radi.", noteAdd: "Xabar qo‘shish", noteSent: "Vazirlikka xabar yuborildi.",
       pinned: "Muassasa sizga biriktirildi", pinnedSub: "Hisobot haqidagi eslatmalar faqat shu muassasa bo‘yicha keladi.", pinnedCard: "Bu muassasa sizga biriktirildi", pinnedCardSub: "Keyingi safar sahifa darhol shu muassasada ochiladi, topshirilmagan hisobot haqidagi eslatmalar ham faqat shu muassasa bo‘yicha keladi. Sahifaning yuqorisidan almashtirish mumkin.",
-      fill: "Barcha maydonlarni to‘ldiring", ver: "{n}-versiya", net: "Aloqa yo‘q. Internetni tekshirib, qayta urining.", ambOver: "Ambulatoriya ({a}) gripp va ORVI bilan jami murojaatlardan ({f}) ko‘p. Tuzating: ambulatoriya jamidan ko‘p bo‘lishi mumkin emas.",
+      fill: "Barcha maydonlarni to‘ldiring", ver: "{n}-versiya", net: "Aloqa yo‘q. Internetni tekshirib, qayta urining.", ambOver: "Ambulatoriya ({a}) gripp va ORVI bilan murojaatlardan ({f}) ko‘p. Ambulatoriya — aynan shu {f} tadan bir qismi, barcha murojaatlardan emas. Ambulatoriyani kamaytiring yoki yuqoridagi gripp va ORVI bilan murojaatlar sonini tekshiring.", ambHint: "Faqat gripp va ORVI bilan murojaat qilganlardan (yuqorida: {f}), barcha murojaatlardan emas",
       vzFlu: "Gripp va ORVI uchun o‘rinlar", vzFluOf: "{b} tadan {a} ({p}%)", vzShare: "Barcha murojaatlar ichida gripp va ORVI", vzAmb: "Ambulatoriya", vzInp: "Statsionarga", vzLoad: "Statsionar bandligi", vzLoadNote: "gripp uchun {b} ta o‘ringa {a} bemor",
       vzNoBeds: "Gripp uchun o‘rinlar ko‘rsatilmagan", sevExtreme: "O‘ta og‘ir", sevSevere: "Og‘ir", sevModerate: "O‘rta og‘irlikda", sevRest: "Taqsimlanmagan", vzOver: "og‘irlik bo‘yicha statsionarda yotganlardan ko‘p ko‘rsatilgan",
       vzOut: "Band {a} + bo‘sh {b} = {c} / {d}", kVisits: "Murojaatlar (gripp, ORVI)", kIn: "Statsionarda", kLoad: "Bandlik",
@@ -261,12 +261,14 @@
 
   // ---------- one field
   const depthOf = (q, codes) => { let d = 0, p = q.parent; while (p && codes.has(p)) { d++; p = (byCode(p) || {}).parent; } return d; };
+  // the text under a question; for the ambulatory visits it names the figure they are a part of (people took them for a part of ALL visits)
+  const hintOf = q => q.code === "visits_flu_amb" && has("visits_flu") ? T("ambHint", { f: isNum(V("visits_flu")) ? V("visits_flu") : "—" }) : (q.hint || "");
   function fieldHtml(q, depth) {
     const auto = isAuto(q), off = forcedZero(q), v = V(q.code), pv = S.form.prev[q.code], hasPrev = isNum(pv) && !!S.form.prev_date, fixed = auto || off;
     const chips = fixed ? "" : `<div class="qc">${hasPrev ? `<button type="button" data-q="${pv}">${T("yday")}: ${pv}</button>` : ""}${hasPrev && pv === 0 ? "" : `<button type="button" data-q="0">${T("zeroQ")}</button>`}</div>`;
     return `<div class="field ${depth ? "sub" : ""} ${auto ? "auto" : ""} ${off ? "off" : ""} ${isNum(v) ? "filled" : "empty"}" id="f-${q.code}"><div class="fl"><label for="i-${q.code}">${esc(q.name)}</label><span class="tick">✓</span></div>
       <div class="fi">${fixed ? "" : `<button type="button" class="stp" data-s="-1" data-c="${q.code}" tabindex="-1" aria-label="−1">−</button>`}<input id="i-${q.code}" data-c="${q.code}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" ${fixed ? "readonly" : ""} value="${isNum(v) ? v : ""}" placeholder="${fixed ? "—" : "0"}">${fixed ? "" : `<button type="button" class="stp" data-s="1" data-c="${q.code}" tabindex="-1" aria-label="+1">+</button>`}</div>
-      ${chips}<div class="delta" id="d-${q.code}"></div>${auto ? `<div class="hint">${T("auto")}</div>` : off ? `<div class="hint">${T("zero")}</div>` : q.hint ? `<div class="hint">${esc(q.hint)}</div>` : ""}</div>`;
+      ${chips}<div class="delta" id="d-${q.code}"></div>${auto ? `<div class="hint">${T("auto")}</div>` : off ? `<div class="hint">${T("zero")}</div>` : hintOf(q) ? `<div class="hint">${esc(hintOf(q))}</div>` : ""}</div>`;
   }
   // the questions of a screen: «of them» questions are indented under their parent; a block with its own «of them» questions (the severity of the patients) is a card of its own
   function fieldsHtml(qs) {
@@ -342,7 +344,7 @@
       if (el.value !== nv) { if (isAuto(q) && isNum(v)) roll(el, v, 450); else el.value = nv; }
       el.readOnly = isAuto(q) || off; box.classList.toggle("off", off);
       const h = box.querySelector(".hint");
-      if (!isAuto(q)) { if (off) { if (h) h.textContent = T("zero"); else box.insertAdjacentHTML("beforeend", `<div class="hint">${T("zero")}</div>`); } else if (h) h.textContent = q.hint || ""; }
+      if (!isAuto(q)) { if (off) { if (h) h.textContent = T("zero"); else box.insertAdjacentHTML("beforeend", `<div class="hint">${T("zero")}</div>`); } else if (h) h.textContent = hintOf(q); else if (hintOf(q)) box.insertAdjacentHTML("beforeend", `<div class="hint">${esc(hintOf(q))}</div>`); }
     }
   }
   function paintField(code) {
