@@ -1,4 +1,4 @@
-"""Command line: python -m app.cli init | password LOGIN | backup | verify | notify [--force] [--dry] | clear-data [--keep-facilities] [--yes]"""
+"""Command line: python -m app.cli init | password LOGIN | backup | verify | notify [--force] [--dry] | clear-data [--keep-facilities] [--yes] | return-old-form [--date YYYY-MM-DD] [--apply]"""
 import sys
 
 from . import auth, backup, notify
@@ -32,10 +32,49 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "demo":
         return demo()
+    if cmd == "return-old-form":
+        d = argv[argv.index("--date") + 1] if "--date" in argv and argv.index("--date") + 1 < len(argv) else None
+        return return_old_form(d, apply="--apply" in argv)
     if cmd == "clear-data":
         return clear_data(keep_facilities="--keep-facilities" in argv, yes="--yes" in argv)
     print(__doc__)
     return 2
+
+
+REASON_RU = "Анкета обновлена (22 вопроса): заполните сводку заново"
+NOTE = {"ru": "↩️ Отчёт за {d} ({f}) возвращён: анкета обновлена, заполните сводку заново (22 вопроса).",
+        "uz": "↩️ {d} учун ҳисобот ({f}) қайтарилди: анкета янгиланди, маълумотларни қайтадан киритинг (22 та савол)."}
+
+
+def return_old_form(d: str | None, apply: bool = False) -> int:
+    """The reports sent BEFORE the questionnaire of 22 questions came in (the time is in settings.questionnaire_v7) mean other things by «severe»/«extreme» and lack the new answers.
+    Dry run by default: prints who would be returned; with --apply returns them for correction and tells the responsible people in Telegram."""
+    from . import bot, reports, tg
+    from .db import today
+    d = d or today().isoformat()
+    by = {"kind": "system", "id": 0, "name": "return-old-form"}
+    notes = []
+    with tx() as c:
+        mark = c.execute("SELECT value FROM settings WHERE key='questionnaire_v7'").fetchone()
+        if not mark:
+            print("Анкета ещё не обновлена (нет метки questionnaire_v7)")
+            return 1
+        rows = c.execute("SELECT r.id, r.submitted_at, r.facility_id, f.name_ru AS fname FROM reports r JOIN facilities f ON f.id=r.facility_id WHERE r.report_date=? AND r.status='sent' AND r.submitted_at<? ORDER BY r.submitted_at",
+                         (d, mark["value"])).fetchall()
+        print(f"Отчёты за {d}, поданные до обновления анкеты ({mark['value']}): {len(rows)}")
+        for r in rows:
+            print(f"  {r['submitted_at']}  {r['fname']}")
+            if apply:
+                reports.return_for_correction(c, r["id"], REASON_RU, by)
+                for a in c.execute("SELECT a.tg_id, COALESCE(u.lang,'ru') AS lang FROM assignments a LEFT JOIN tg_users u ON u.tg_id=a.tg_id WHERE a.facility_id=? AND a.active=1", (r["facility_id"],)).fetchall():
+                    notes.append((a["tg_id"], NOTE["uz" if a["lang"] == "uz" else "ru"].format(d=d, f=bot.esc(r["fname"]))))
+    if not apply:
+        print("Это пробный прогон. Чтобы вернуть: добавьте --apply")
+        return 0
+    for tid, text in notes:                                   # after the transaction is closed: a slow Telegram must not hold the database
+        tg.send(tid, text)
+    print(f"Возвращено: {len(rows)}, сообщений ответственным: {len(notes)}")
+    return 0
 
 
 def demo() -> int:

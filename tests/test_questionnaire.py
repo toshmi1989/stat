@@ -223,3 +223,25 @@ def test_the_questionnaire_of_22_questions_replaces_the_old_one_and_keeps_the_ol
     c = connect()
     assert [r["code"] for r in c.execute("SELECT code FROM indicators WHERE active=1 ORDER BY sort")][:2] == ["beds_total", "beds_icu"] and not c.execute("SELECT active FROM indicators WHERE code='hosp'").fetchone()[0]
     assert c.execute("SELECT COUNT(*) FROM rules WHERE expr='visits_flu_amb + visits_flu_inp == visits_flu'").fetchone()[0] == 1 and c.execute("SELECT COUNT(*) FROM indicators WHERE code='mine' AND active=1").fetchone()[0] == 1
+
+
+def test_return_old_form_returns_only_the_reports_sent_before_the_update(client):
+    from app import cli
+    from app.db import tx
+    old, new = make_facility(1, fac="Старая"), make_facility(1, fac="Новая")
+    put_report(old, "2026-02-10")
+    put_report(new, "2026-02-10")
+    with tx() as c:
+        c.execute("UPDATE reports SET submitted_at='2026-02-10 07:00:00' WHERE facility_id=?", (old,))
+        c.execute("UPDATE reports SET submitted_at='2026-02-10 10:00:00' WHERE facility_id=?", (new,))
+        c.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('questionnaire_v7', '2026-02-10 09:00:00')")
+
+    def status(f):
+        with tx() as c:
+            return c.execute("SELECT status, return_reason FROM reports WHERE facility_id=?", (f,)).fetchone()
+    assert cli.return_old_form("2026-02-10") == 0                                  # the dry run changes nothing
+    assert status(old)["status"] == "sent"
+    assert cli.return_old_form("2026-02-10", apply=True) == 0
+    assert status(old)["status"] == "returned" and "заново" in status(old)["return_reason"]
+    assert status(new)["status"] == "sent"                                          # sent after the update: stays
+    assert cli.return_old_form("2026-02-10", apply=True) == 0                       # a second run finds nothing more
