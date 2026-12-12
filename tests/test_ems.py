@@ -339,3 +339,30 @@ def test_the_excel_of_the_page_has_the_sums_by_region_and_the_days(client):
     client.cookies.set("lang", "uz")
     uz = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/ems/export.xlsx?d1={d0}&d2={d1}").content))
     assert uz.sheetnames == ["Tez yordam", "Dinamika"]
+
+
+def test_the_workbook_of_the_reports_has_a_sheet_per_day_with_a_report(client):
+    import io
+    import openpyxl
+    from app.db import today
+    t0 = today()
+    d0, d1, d2 = (t0 - timedelta(days=3)).isoformat(), (t0 - timedelta(days=2)).isoformat(), (t0 - timedelta(days=1)).isoformat()
+    _rep(1, d0, 100, 20, 2)
+    _rep(1, d2, 200, 80, 5)
+    _rep(3, d2, 50, 10, 1)                                                                          # d1 has no report at all
+    r = client.get(f"/api/ems/reports.xlsx?d1={d0}&d2={d2}")
+    assert r.status_code == 200 and f"skoraya_otchety_{d0}_{d2}.xlsx" in r.headers["content-disposition"]
+    wb = openpyxl.load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Сводка по дням", d0, d2]                                               # a sheet only for a day on which something was sent
+    first = [[c for c in row if c is not None] for row in wb["Сводка по дням"].iter_rows(values_only=True)]
+    day = next(x for x in first if d2 in x)
+    assert day[2] == "2/14" and day[3] == 250 and day[4] == 90                                      # regions sent, calls, ARVI calls
+    rows = [list(row) for row in wb[d2].iter_rows(values_only=True)]
+    sent = next(x for x in rows if x[1] == "Республика Каракалпакстан")
+    assert sent[2] == "Сдан" and sent[3] == 200 and sent[4] == 80
+    assert next(x for x in rows if x[1] and "Андижан" in str(x[1]))[2] == "Не сдан"                  # the region that did not send is marked
+    assert next(x for x in rows if x[1] == "ИТОГО")[3] == 250
+    one = client.get(f"/api/ems/reports.xlsx?d1={d1}&d2={d1}")                                       # a period with no report: a friendly note, not an error
+    assert one.status_code == 200 and openpyxl.load_workbook(io.BytesIO(one.content)).sheetnames == ["Сводка по дням"]
+    client.cookies.set("lang", "uz")
+    assert openpyxl.load_workbook(io.BytesIO(client.get(f"/api/ems/reports.xlsx?d1={d0}&d2={d2}").content)).sheetnames[0] == "Kunlar bo‘yicha xulosa"

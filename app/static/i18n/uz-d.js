@@ -214,6 +214,8 @@ Object.assign(window.UZ, {
   "Сводка собирается за вчерашний день: один человек отправляет её по всем регионам в боте (вручную или файлом Excel). Эти числа не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.": "Hisobot kechagi kun uchun yig‘iladi: bir kishi uni barcha viloyatlar bo‘yicha botda yuboradi (qo‘lda yoki Excel fayl bilan). Bu raqamlar shifoxona raqamlariga qo‘shilmaydi: tez yordam olib kelgan bemorni shifoxona ham hisoblaydi.",
   "Шаблон Excel": "Excel shablon",
   "Выгрузить в Excel": "Excel’ga yuklab olish",
+  "Скачать отчёты": "Hisobotlarni yuklab olish",
+  "Каждый день, за который отправлена сводка, — на отдельном листе": "Hisobot yuborilgan har bir kun — alohida varaqda",
   "Сводку за вчерашний день по всем регионам отправляет этот человек (или несколько), в боте вручную или файлом Excel по шаблону. Бот узнаёт его по номеру телефона, когда он отправит номер кнопкой. К учреждениям доступа это не даёт.": "Kechagi kun uchun barcha viloyatlar hisobotini shu kishi (yoki bir nechta kishi) botda qo‘lda yoki shablon bo‘yicha Excel fayl bilan yuboradi. Bot uni telefon raqami orqali, raqamni tugma bilan yuborganda taniydi. Bu muassasalarga ruxsat bermaydi.",
   "Скорая": "Tez yordam",
   "Скорая помощь собирается за вчерашний день и не складывается с больничными числами.": "Tez yordam hisoboti kechagi kun uchun yig‘iladi va shifoxona raqamlariga qo‘shilmaydi.",

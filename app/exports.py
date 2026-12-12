@@ -45,7 +45,9 @@ XU = {
     "Календарь сдачи: какая доля учреждений региона сдала отчёт в этот день, %": "Topshirish kalendari: viloyat muassasalarining qancha qismi o‘sha kuni hisobot topshirdi, %",
     "Не сдали отчёт за период": "Davr mobaynida hisobot topshirmaganlar", "Последний отчёт": "Oxirgi hisobot", "Все учреждения сдали отчёт": "Barcha muassasalar hisobot topshirdi",
     "Всего": "Jami", "Учреждений": "Muassasalar", " (расч.)": " (hisoblangan)", "Итоги по регионам: отчёты за период": "Viloyatlar bo‘yicha yakunlar: davr uchun hisobotlar",
-    "Прогноз": "Prognoz", "Статус": "Holat", "Факт": "Fakt", "Идёт (неполная)": "Davom etmoqda (to‘liq emas)", "Месяц": "Oy", "Декада": "Dekada",
+    "Прогноз": "Prognoz", "Статус": "Holat", "Сводка по дням": "Kunlar bo‘yicha xulosa", "Скорая помощь: отчёты по дням": "Tez yordam: kunlar bo‘yicha hisobotlar",
+    "Регионов сдали": "Topshirgan viloyatlar", "Скорая помощь: сводка за ": "Tez yordam: hisobot, sana: ", "Сдан": "Topshirilgan", "Не сдан": "Topshirilmagan", "Отправил": "Yuborgan", "Отправлен": "Yuborilgan", "Обновлён": "Yangilangan", "Версия": "Versiya",
+    "За выбранный период ни одной сводки скорой помощи не отправлено.": "Tanlangan davrda tez yordamning birorta hisoboti yuborilmagan.", "Показаны последние {n} дней с отчётами.": "Hisobotli oxirgi {n} kun ko‘rsatilgan.", "Факт": "Fakt", "Идёт (неполная)": "Davom etmoqda (to‘liq emas)", "Месяц": "Oy", "Декада": "Dekada",
     "Прогноз: 1-я декада месяцев (1–10 числа)": "Prognoz: oylarning 1-dekadasi (1–10-sanalar)", "Обращения: грипп и ОРВИ": "Murojaatlar: gripp va ORVI", "Госпитализации: грипп и ОРВИ": "Yotqizilganlar: gripp va ORVI",
     "Коек для гриппа и ОРВИ": "Gripp va ORVI uchun o‘rinlar", "Занято коек": "Band o‘rinlar", "Загрузка, %": "Bandlik, %", "Охват отчётностью, %": "Hisobot qamrovi, %",
     "Недостаточно данных для прогноза: нужны отчёты хотя бы за несколько недель.": "Prognoz uchun ma’lumot yetarli emas: kamida bir necha haftalik hisobotlar kerak.",
@@ -561,6 +563,84 @@ def _ems_sheet(ws5, eo: dict, filters: str, org: str, period: str, lang: str) ->
     end = _table(ws5, r0, heads5, body5, total5, [5, 30, 12] + [14] * (len(heads5) - 3), 48)
     _signatures(ws5, end, len(heads5), lang)
     _print(ws5, r0, len(heads5), lang=lang)
+
+
+EMS_SHEETS = 366          # a workbook of the reports of the ambulance service: at most so many days (the latest ones) on their own sheets
+
+
+def ems_reports_xlsx(c, user, d1, d2, region_id=None, lang: str = "ru") -> bytes:
+    """Every day of the period for which a summary of the ambulance service was sent gets its own sheet: a row per region (the seven figures, who sent, when, the version; the regions that
+    did not send are marked). The first sheet lists the days with their totals and a link to each of them."""
+    from . import ems as _ems
+    L = tr(lang)
+    regs = _ems._regions(c, user, region_id)
+    ids = [r["id"] for r in regs]
+    qs = _ems.questions(c)
+    eq = [(q["code"], (lat(q["short_uz"] or q["name_uz"]) if lang == "uz" and (q["short_uz"] or q["name_uz"]) else (q["short_ru"] or q["name_ru"]))) for q in qs]
+    org, period = org_title(all_settings(c), lang), d1 if d1 == d2 else f"{d1} — {d2}"
+    filters = describe(c, region_id, None, None, lang)
+    by_day: dict = {}
+    if ids:
+        q = ",".join("?" * len(ids))
+        for r in c.execute(f"SELECT id, region_id, report_date, version, submitted_by, created_at, updated_at FROM ems_reports WHERE region_id IN ({q}) AND report_date BETWEEN ? AND ? ORDER BY report_date", ids + [d1, d2]).fetchall():
+            by_day.setdefault(r["report_date"], {})[r["region_id"]] = dict(r) | {"values": {}}
+        vals = {}
+        for r in c.execute(f"SELECT e.id, v.code, v.value FROM ems_reports e JOIN ems_values v ON v.report_id=e.id WHERE e.region_id IN ({q}) AND e.report_date BETWEEN ? AND ?", ids + [d1, d2]):
+            vals.setdefault(r["id"], {})[r["code"]] = r["value"]
+        for day in by_day.values():
+            for rep in day.values():
+                rep["values"] = vals.get(rep["id"], {})
+    days = sorted(by_day)[-EMS_SHEETS:]
+    who = {r["tg_id"]: (" ".join(x for x in (r["first_name"], r["last_name"]) if x) + (f" (@{r['username']})" if r["username"] else "")).strip() for r in c.execute("SELECT tg_id, first_name, last_name, username FROM tg_users")}
+    nm = lambda x: (lat(x["name_uz"]) if lang == "uz" and x["name_uz"] else x["name_ru"])
+    wb = Workbook()
+    ws = wb.active
+    ws.title = L("Сводка по дням")
+    heads = ["№", L("Дата"), L("Регионов сдали")] + [x for _, x in eq] + [L("Доля ОРВИ, %")]
+    r0 = _sheet_title(ws, L("Скорая помощь: отчёты по дням"), period, filters, org, len(heads), lang)
+    if not days:
+        ws.cell(row=r0, column=1, value=L("За выбранный период ни одной сводки скорой помощи не отправлено."))
+        out = io.BytesIO()
+        wb.save(out)
+        return out.getvalue()
+    body = []
+    for i, d in enumerate(days, 1):
+        reps = by_day[d]
+        sums = {code: sum(rep["values"].get(code, 0) for rep in reps.values()) for code, _ in eq}
+        body.append([i, d, f"{len(reps)}/{len(regs)}"] + [sums[code] for code, _ in eq] + [round(100 * sums.get("ems_orvi", 0) / sums["ems_calls"], 1) if sums.get("ems_calls") else ""])
+    end = _table(ws, r0, heads, body, None, [5, 14, 14] + [14] * (len(heads) - 3), 48)
+    for i, d in enumerate(days):                                                                       # a link from the list to the sheet of the day
+        cell = ws.cell(row=r0 + 1 + i, column=2)
+        cell.hyperlink, cell.font = f"#'{d}'!A1", Font(color="0563C1", underline="single")
+    if len(by_day) > len(days):
+        ws.cell(row=end + 2, column=1, value=L("Показаны последние {n} дней с отчётами.").replace("{n}", str(EMS_SHEETS))).font = Font(italic=True)
+    _signatures(ws, end + (2 if len(by_day) > len(days) else 0), len(heads), lang)
+    _print(ws, r0, len(heads), lang=lang)
+    for d in days:
+        reps = by_day[d]
+        w = wb.create_sheet(d)
+        h2 = ["№", L("Регион"), L("Статус")] + [x for _, x in eq] + [L("Доля ОРВИ, %"), L("Отправил"), L("Отправлен"), L("Обновлён"), L("Версия")]
+        t0 = _sheet_title(w, L("Скорая помощь: сводка за ") + d, d, filters, org, len(h2), lang)
+        rows = []
+        for i, rg in enumerate(regs, 1):
+            rep = reps.get(rg["id"])
+            if rep:
+                v = rep["values"]
+                rows.append([i, nm(rg), L("Сдан")] + [v.get(code, 0) for code, _ in eq] + [round(100 * v.get("ems_orvi", 0) / v["ems_calls"], 1) if v.get("ems_calls") else "", who.get(rep["submitted_by"]) or rep["submitted_by"], rep["created_at"], rep["updated_at"] if rep["version"] > 1 else "", rep["version"]])
+            else:
+                rows.append([i, nm(rg), L("Не сдан")] + [""] * (len(eq) + 1) + ["", "", "", ""])
+        tot = {code: sum(rep["values"].get(code, 0) for rep in reps.values()) for code, _ in eq}
+        total = ["", L("ИТОГО"), f"{len(reps)}/{len(regs)}"] + [tot[code] for code, _ in eq] + [round(100 * tot.get("ems_orvi", 0) / tot["ems_calls"], 1) if tot.get("ems_calls") else "", "", "", "", ""]
+        end = _table(w, t0, h2, rows, total, [5, 30, 11] + [13] * len(eq) + [11, 26, 19, 19, 9], 48)
+        for rr in range(t0 + 1, end):                                                                  # the regions that did not send: shaded
+            if w.cell(row=rr, column=3).value == L("Не сдан"):
+                for j in range(1, len(h2) + 1):
+                    w.cell(row=rr, column=j).fill = PatternFill("solid", fgColor="FDE8E8")
+        _signatures(w, end, len(h2), lang)
+        _print(w, t0, len(h2), lang=lang)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
 
 
 def ems_xlsx(c, user, d1, d2, region_id=None, lang: str = "ru") -> bytes:
