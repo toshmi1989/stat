@@ -1,0 +1,23 @@
+// Uzbek (Latin): the forecast by decades (decades.js)
+Object.assign(window.UZ, {
+  "низкая": "past", "средняя": "o‘rtacha", "высокая": "yuqori",
+  "прогноз": "prognoz", "факт": "fakt", "идёт": "davom etmoqda", "п.п.": "p.p.",
+  "Прогноз по декадам": "Dekadalar bo‘yicha prognoz",
+  "Декада — 10 дней месяца: 1–10, 11–20 и 21–конец. Звёздочка ★ — первая декада месяца.": "Dekada — oyning 10 kuni: 1–10, 11–20 va 21–oxirigacha. ★ belgisi — oyning birinchi dekadasi.",
+  "Надёжность прогноза": "Prognoz ishonchliligi",
+  "Надёжность зависит от числа декад с данными и от того, насколько ровно идёт тренд": "Ishonchlilik ma’lumotli dekadalar soniga va trend qanchalik tekis ketayotganiga bog‘liq",
+  "Скачать в Excel": "Excel’ga yuklab olish",
+  "Пока нет данных: прогноз по декадам появится, когда накопятся отчёты хотя бы за несколько недель.": "Hozircha ma’lumot yo‘q: dekadalar bo‘yicha prognoz kamida bir necha haftalik hisobotlar to‘planganda paydo bo‘ladi.",
+  "Обращения: грипп и ОРВИ": "Murojaatlar: gripp va ORVI", "Госпитализации: грипп и ОРВИ": "Yotqizilganlar: gripp va ORVI", "Загрузка коек": "O‘rinlar bandligi",
+  "к последней полной декаде, в среднем за день": "oxirgi to‘liq dekadaga nisbatan, kuniga o‘rtacha",
+  "занято ≈ {a} из {b} коек для гриппа и ОРВИ": "gripp va ORVI uchun {b} o‘rindan ≈ {a} tasi band",
+  "1-я декада": "1-dekada", "Обращения": "Murojaatlar", "Госпитализации": "Yotqizilganlar", "Коек для гриппа и ОРВИ": "Gripp va ORVI uchun o‘rinlar", "Загрузка": "Bandlik",
+  "интервал 90%": "90% oraliq", "1-я декада месяца": "oyning 1-dekadasi",
+  "Декада": "Dekada", "Статус": "Holat", "Занято": "Band", "Охват, %": "Qamrov, %", "Загрузка, %": "Bandlik, %",
+  "1-я декада каждого месяца: факт и прогноз": "Har oyning 1-dekadasi: fakt va prognoz", "Все декады": "Barcha dekadalar", "Таблица по декадам": "Dekadalar jadvali",
+  "Для прогноза нужно хотя бы 3 декады с данными (не меньше 3 дней в каждой). Пока показаны только факты.": "Prognoz uchun kamida 3 ta ma’lumotli dekada kerak (har birida kamida 3 kun). Hozircha faqat faktlar ko‘rsatilgan.",
+  "Как читать": "Qanday o‘qish kerak",
+  "Обращения и госпитализации — суммы по дням декады по сданным отчётам; койки — на последний день декады; загрузка — среднее по дням.": "Murojaatlar va yotqizilganlar — dekada kunlari yig‘indisi (topshirilgan hisobotlar bo‘yicha); o‘rinlar — dekadaning oxirgi kuniga; bandlik — kunlar bo‘yicha o‘rtacha.",
+  "Прогноз — прямая линия по средним суткам прошлых декад (до 9 последних), приведённым к одинаковой доле сдавших учреждений и возвращённым к сегодняшнему охвату ({c}%). Число коек в прогнозе не меняется.": "Prognoz — o‘tgan dekadalarning o‘rtacha sutkalari (oxirgi 9 tagacha) bo‘yicha to‘g‘ri chiziq; ular hisobot topshirgan muassasalarning bir xil ulushiga keltirilib, bugungi qamrovga ({c}%) qaytarilgan. Prognozda o‘rinlar soni o‘zgarmaydi.",
+  "Это инструмент планирования, а не эпидемиологический вывод. Данных декад: {n}.": "Bu rejalashtirish vositasi, epidemiologik xulosa emas. Ma’lumotli dekadalar: {n}.",
+});

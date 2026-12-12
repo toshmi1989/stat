@@ -364,9 +364,11 @@ async function emsView() {
 async function forecastView() {
   const nav = NAVID;                                         // this page's number: a late answer after the person moved on must not draw over the new page
   const fb = await filterBar(forecastView, { noPeriod: true });
-  if (nav !== NAVID) return; view.innerHTML = fb.html + `<div id="fc" class="card">${T("Загрузка…")}</div><div id="al" class="card"></div>`; fb.bind();
+  if (nav !== NAVID) return; view.innerHTML = fb.html + `<div id="dcw" class="card">${T("Загрузка…")}</div><div id="fc" class="card">${T("Загрузка…")}</div><div id="al" class="card"></div>`; fb.bind();
   try {
-    const [fc, al] = await Promise.all([api("/api/forecast?" + qs({ region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id })), api("/api/alerts")]);
+    const scope = { region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id };
+    api("/api/forecast/decades?" + qs(scope)).then(dc => { if (nav !== NAVID || !$("#dcw")) return; $("#dcw").innerHTML = decadesCard(dc, "/api/forecast/decades.xlsx?" + qs(scope)); decadesWire($("#dcw"), dc); }).catch(e => { if ($("#dcw")) $("#dcw").innerHTML = `<p class="muted">${esc(e.message || e)}</p>`; });
+    const [fc, al] = await Promise.all([api("/api/forecast?" + qs(scope)), api("/api/alerts")]);
     const rel = { low: "critical", medium: "warning", high: "normal" };
     let h = `<h2>${T("Прогноз на 3 и 7 дней")}</h2><p class="note">${T("Это инструмент оперативного планирования, а не эпидемиологический вывод. Метод: {method}. Серая зона — 90% интервал.", { method: esc(TS(Object.values(fc.metrics)[0]?.method || "")) })}</p>`;
     for (const [code, m] of Object.entries(fc.metrics)) {
