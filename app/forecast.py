@@ -76,9 +76,9 @@ def overview(c, user, ref: str | None = None, region_id=None, district_id=None, 
     return out
 
 
-# ---------------------------------------------------------------- decades (the first ten days of the month and the others)
-DEC_HORIZON = 6          # decades ahead: two months, so that the first decades of the next two months are covered
-DEC_FIT = 9              # the fit looks at most this many last decades
+# ---------------------------------------------------------------- decades (10-day periods of a month: 1-10, 11-20, 21-end)
+DEC_HORIZON = 6          # decades ahead (two months); the decade that is still going counts as the first one
+MIN_DAYS = 5             # days with data a figure needs for a forecast
 MONTHS = {"ru": ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"],
           "uz": ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]}
 
@@ -95,32 +95,26 @@ def month_name(y: int, m: int, lang: str = "ru") -> str:
     return f"{MONTHS['uz' if lang == 'uz' else 'ru'][m - 1].capitalize()} {y}"
 
 
-def _trend(points: list[tuple[int, float]], steps: list[int], floor: float = 0.0, cap: float | None = None) -> dict:
-    """Straight line through (index of decade, value): {step: (value, low, high)} and how reliable it is. The interval widens with the distance."""
+def _day_fit(points: list[tuple[int, float]]) -> dict:
+    """A straight line through the last days (x: days from the last day, <= 0). Not enough days: not ok."""
     n = len(points)
-    if n < 3:
-        return {"ok": False, "n": n, "level": "low", "r2": 0.0, "fc": {}}
+    if n < MIN_DAYS:
+        return {"ok": False, "n": n, "level": "low", "r2": 0.0}
     b, a, r2, se = linreg([float(x) for x, _ in points], [y for _, y in points])
-    fc = {}
-    for k in steps:
-        y = a + b * k
-        w = 1.64 * se * (1 + 0.15 * max(k - points[-1][0], 0))
-        hi = y + w if cap is None else min(y + w, cap)
-        fc[k] = (min(max(y, floor), cap if cap is not None else 1e18), max(y - w, floor), max(hi, floor))
-    level = "low" if n < 4 else "high" if n >= 6 and r2 >= 0.6 else "medium"
-    return {"ok": True, "n": n, "level": level, "r2": round(r2, 2), "slope": round(b, 2), "fc": fc}
+    return {"ok": True, "n": n, "a": a, "b": b, "se": se, "r2": round(r2, 2), "level": reliability(n, r2)[0]}
 
 
 def decades(c, user, ref: str | None = None, region_id=None, district_id=None, facility_id=None) -> dict:
-    """The figures by decades of the months (1-10, 11-20, 21-end) and the forecast of the next six: the visits with flu and ARVI, the hospitalised, the beds and the bed load.
-    The visits and the hospitalised are the sums of the days (what the facilities that sent a report in those days reported); the beds are the beds of the last day, the load is the mean of the days.
-    The forecast is a straight line through the daily means of the decades, brought to the same share of the facilities that reported (the network grows into the system: without it the line would
-    only follow the growth of the coverage) and then back to the coverage of today, so that it is comparable with the figures above it."""
+    """The figures by decades of the months and the forecast of the next ones: the visits with flu and ARVI, the hospitalised, the beds and the bed load.
+    The visits and the hospitalised of a decade are the sums of its days (by the reports sent in those days); the beds are the beds of the last day, the load is the mean of the days.
+    The forecast is a straight line through the last 14 days (each day brought to the same share of the facilities that reported: the network grows into the system and without it the line would
+    follow the coverage, not the disease), continued over the days of the next decades and brought back to the coverage of today. A decade that is still going is its facts plus the forecast of its rest.
+    A figure with fewer than 5 days of data is not forecast."""
     st = all_settings(c)
     ref_d = date.fromisoformat(ref) if ref else today()
     gref = last_complete_day(ref_d, st)
     first_row = c.execute("SELECT MIN(report_date) AS d FROM reports").fetchone()
-    out = {"ref": ref_d.isoformat(), "last_day": gref.isoformat(), "rows": [], "first": [], "ok": False, "reliability": "low", "method": "decades", "metrics": {}}
+    out = {"ref": ref_d.isoformat(), "last_day": gref.isoformat(), "rows": [], "ok": False, "reliability": "low", "fits": {}}
     if not first_row or not first_row["d"]:
         return out
     start = max(date.fromisoformat(first_row["d"]), gref - timedelta(days=730))
@@ -128,76 +122,89 @@ def decades(c, user, ref: str | None = None, region_id=None, district_id=None, f
     if not tot:
         return out
     fac_n = max(stats.facility_count(c, user, region_id, district_id, facility_id), 1)
+    cov_of = lambda day: min(tot[day]["n"] / fac_n, 1.0)
     active = {r["code"] for r in c.execute("SELECT code FROM indicators WHERE active=1")}
     flows = [k for k in ("visits_flu", "visits_flu_inp") if k in active]
-    rows, idx = [], 0
+    # the facts by decades
+    rows = []
     d = decade_bounds(date.fromisoformat(min(tot)))[0]
-    while d <= gref:                                                  # the decades with data: from the first day of the reporting up to the last full day
+    while d <= gref:
         a, b, k = decade_bounds(d)
         days = [x for x in (a + timedelta(days=i) for i in range((min(b, gref) - a).days + 1)) if x.isoformat() in tot]
         if days:
             t = [tot[x.isoformat()] for x in days]
-            cov = min(sum(x["n"] for x in t) / len(t) / fac_n, 1.0)
-            row = {"year": a.year, "month": a.month, "dec": k, "start": a.isoformat(), "end": b.isoformat(), "len": (b - a).days + 1, "days": len(days), "complete": b <= gref,
-                   "forecast": False, "index": idx, "coverage": round(100 * cov, 1), "label": f"{a.day}–{b.day}.{a.month:02d}"}
+            row = {"year": a.year, "month": a.month, "dec": k, "start": a.isoformat(), "end": b.isoformat(), "len": (b - a).days + 1, "days": len(days), "complete": b <= gref, "forecast": False,
+                   "coverage": round(100 * sum(cov_of(x.isoformat()) for x in days) / len(days), 1)}
             for code in flows:
                 v = [x[code] for x in t if code in x]
                 row[code] = sum(v) if v else None
-                row[code + "_day"] = (sum(v) / len(v)) if v else None       # the mean day (the base of the forecast)
             occ = [x["occupancy"] for x in t if x.get("occupancy") is not None]
             row["occupancy"] = round(sum(occ) / len(occ), 1) if occ else None
             last = t[-1]
-            row["beds_flu"], row["beds_flu_occ"], row["beds_occupied"] = last.get("beds_flu"), last.get("beds_flu_occ"), last.get("beds_occupied")
-            row["cov_f"] = cov
+            row["beds_flu"], row["beds_occupied"] = last.get("beds_flu"), last.get("beds_occupied")
             rows.append(row)
-        idx += 1
         d = b + timedelta(days=1)
     out["rows"] = rows
     if not rows:
         return out
-    # the forecast: the next decades after the last one that has data
-    fit_rows = [r for r in rows if r["days"] >= 3][-DEC_FIT:]                # a decade with one or two days of data is no base for anything
-    last_idx, cov_now, steps = rows[-1]["index"], (fit_rows[-1] if fit_rows else rows[-1])["cov_f"] or 0.0, []
-    d, k = decade_bounds(date.fromisoformat(rows[-1]["end"]) + timedelta(days=1))[0], 1
-    while len(steps) < DEC_HORIZON:
-        a, b, kk = decade_bounds(d)
-        steps.append((last_idx + k, a, b, kk))
-        d, k = b + timedelta(days=1), k + 1
+    # the fits on the last days
+    last_day = date.fromisoformat(max(tot))
+    cov_now = sum(cov_of(x) for x in sorted(tot)[-3:]) / len(sorted(tot)[-3:])
     fits = {}
     for code in flows:
-        pts = [(r["index"], r[code + "_day"] / r["cov_f"]) for r in fit_rows if r.get(code + "_day") is not None and r["cov_f"] > 0.05]
-        fits[code] = _trend(pts, [s[0] for s in steps])
-    occ_pts = [(r["index"], r["occupancy"]) for r in fit_rows if r["occupancy"] is not None]
-    fits["occupancy"] = _trend(occ_pts, [s[0] for s in steps], 0.0, 150.0)
-    base = next((r for r in reversed(rows) if r.get("beds_flu_occ")), rows[-1])
-    can = any(f["ok"] for f in fits.values())                     # nothing to forecast from: no rows of the forecast at all (empty rows with the beds only would only confuse)
-    for i, (ix, a, b, kk) in enumerate(steps if can else []):
-        row = {"year": a.year, "month": a.month, "dec": kk, "start": a.isoformat(), "end": b.isoformat(), "len": (b - a).days + 1, "days": 0, "complete": False, "forecast": True, "index": ix,
-               "coverage": None, "label": f"{a.day}–{b.day}.{a.month:02d}"}
-        for code in flows:
-            f = fits[code]["fc"].get(ix)
-            if f:
-                n = row["len"] * cov_now
-                row[code], row[code + "_low"], row[code + "_high"] = round(f[0] * n), round(f[1] * n), round(f[2] * n)
-            else:
-                row[code] = None
-        f = fits["occupancy"]["fc"].get(ix)
-        row["occupancy"] = round(f[0], 1) if f else None
-        row["occupancy_low"], row["occupancy_high"] = (round(f[1], 1), round(f[2], 1)) if f else (None, None)
-        row["beds_flu"] = base.get("beds_flu")                                   # the beds are taken as they are now: the forecast does not guess how many beds will be opened
-        row["beds_occupied"] = round(row["occupancy"] * base["beds_flu_occ"] / 100) if f and base.get("beds_flu_occ") else None
-        rows.append(row)
-    for r in rows:
-        r.pop("cov_f", None)
-        r.pop("visits_flu_day", None)
-        r.pop("visits_flu_inp_day", None)
-    out["rows"] = rows
-    out["first"] = [r for r in rows if r["dec"] == 1]
+        pts = [((date.fromisoformat(x) - last_day).days, tot[x][code] / cov_of(x)) for x in sorted(tot)[-WINDOW:] if code in tot[x] and cov_of(x) > 0.05]
+        fits[code] = _day_fit(pts)
+    fits["occupancy"] = _day_fit([((date.fromisoformat(x) - last_day).days, tot[x]["occupancy"]) for x in sorted(tot)[-WINDOW:] if tot[x].get("occupancy") is not None])
     out["fits"] = {k: {"ok": v["ok"], "n": v["n"], "level": v["level"], "r2": v["r2"]} for k, v in fits.items()}
-    lv = [v["level"] for v in fits.values() if v["ok"]]
-    out["ok"] = bool(lv)
-    out["reliability"] = "low" if (not lv or "low" in lv) else "medium" if "medium" in lv else "high"
+    out["ok"] = any(v["ok"] for v in fits.values())
     out["coverage_now"] = round(100 * cov_now, 1)
+    if not out["ok"]:
+        return out
+    lv = [v["level"] for v in fits.values() if v["ok"]]
+    out["reliability"] = "low" if "low" in lv else "medium" if "medium" in lv else "high"
+    base = next((x for x in reversed(sorted(tot)) if tot[x].get("beds_flu_occ")), None)
+    beds_flu, beds_occ = (tot[base].get("beds_flu"), tot[base]["beds_flu_occ"]) if base else (rows[-1].get("beds_flu"), None)
+    # the forecast: the decade that is still going (its facts + the rest) and the next ones
+    cur = rows[-1] if not rows[-1]["complete"] else None
+    d = date.fromisoformat(cur["start"]) if cur else decade_bounds(date.fromisoformat(rows[-1]["end"]) + timedelta(days=1))[0]
+    for step in range(DEC_HORIZON):
+        a, b, kk = decade_bounds(d)
+        rest = [a + timedelta(days=i) for i in range((b - a).days + 1) if a + timedelta(days=i) > gref]
+        w = 1 + 0.15 * step
+        row = {"year": a.year, "month": a.month, "dec": kk, "start": a.isoformat(), "end": b.isoformat(), "len": (b - a).days + 1, "days": (cur["days"] if step == 0 and cur else 0),
+               "complete": False, "forecast": True, "partial": bool(step == 0 and cur), "coverage": None}
+        for code in flows:
+            f = fits[code]
+            if not f["ok"]:
+                row[code] = None
+                continue
+            xs = [(x - last_day).days for x in rest]
+            s_ = sum(max(f["a"] + f["b"] * x, 0.0) for x in xs) * cov_now
+            wd = 1.64 * f["se"] * (len(xs) ** 0.5) * cov_now * w
+            have = (cur[code] or 0) if step == 0 and cur else 0
+            row[code], row[code + "_low"], row[code + "_high"] = round(have + s_), round(max(have + s_ - wd, have)), round(have + s_ + wd)
+        f = fits["occupancy"]
+        if f["ok"]:
+            xs = [(x - last_day).days for x in rest]
+            vals = [min(max(f["a"] + f["b"] * x, 0.0), 150.0) for x in xs]
+            have_n = (cur["days"] if step == 0 and cur else 0)
+            have_sum = ((cur["occupancy"] or 0) * have_n) if step == 0 and cur and cur["occupancy"] is not None else 0
+            n_all = have_n + len(xs) if cur and step == 0 and cur["occupancy"] is not None else len(xs)
+            if cur and step == 0 and cur["occupancy"] is None:
+                have_sum, have_n, n_all = 0, 0, len(xs)
+            m = (have_sum + sum(vals)) / n_all if n_all else None
+            wd = 1.64 * f["se"] * w
+            row["occupancy"] = round(m, 1) if m is not None else None
+            row["occupancy_low"], row["occupancy_high"] = (round(max(m - wd, 0), 1), round(min(m + wd, 150), 1)) if m is not None else (None, None)
+            row["beds_occupied"] = round(m * beds_occ / 100) if m is not None and beds_occ else None
+        else:
+            row["occupancy"] = row["occupancy_low"] = row["occupancy_high"] = row["beds_occupied"] = None
+        row["beds_flu"] = beds_flu                                              # the beds are taken as they are now: the forecast does not guess how many beds will be opened
+        if step == 0 and cur:
+            rows.pop()                                                          # the facts of this decade are inside its forecast row (the days that are done are counted in it)
+        rows.append(row)
+        d = b + timedelta(days=1)
+    out["rows"] = rows
     return out
 
 

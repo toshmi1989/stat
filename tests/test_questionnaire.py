@@ -263,8 +263,8 @@ def test_return_old_form_conflicts_only(client):
     assert st[bad] == "returned" and st[ok] == "sent"
 
 
-def test_decades_first_ten_days_and_the_forecast(client):
-    """Visits and hospitalised by the decades of the months; the forecast of the next six follows the growth and is clamped; the beds stay as they are."""
+def test_decades_facts_and_the_forecast_of_the_next_ones(client):
+    """Visits and hospitalised by the decades of the months; the decade that is going is facts + forecast of its rest; the next ones follow the trend; the beds stay as they are."""
     from datetime import date, timedelta
     from app import forecast
     from app.db import connect, today
@@ -278,19 +278,23 @@ def test_decades_first_ten_days_and_the_forecast(client):
     c = connect()
     SU = {"id": 1, "role": "super_admin", "regions": None}
     r = forecast.decades(c, SU, ref.isoformat())
-    assert r["ok"] and r["rows"] and r["first"]
+    assert r["ok"] and r["rows"] and "first" not in r
     done, fc = [x for x in r["rows"] if not x["forecast"]], [x for x in r["rows"] if x["forecast"]]
-    assert len(fc) == forecast.DEC_HORIZON and all(x["forecast"] for x in fc) and done[-1]["index"] + 1 == fc[0]["index"]
+    assert len(fc) == forecast.DEC_HORIZON and all(not x["complete"] for x in fc)
+    assert [x["start"] for x in r["rows"]] == sorted(x["start"] for x in r["rows"])             # one row per decade, in order, no decade twice
+    assert len({x["start"] for x in r["rows"]}) == len(r["rows"])
     full = next(x for x in done if x["complete"] and x["days"] == 10)
     day0 = ref - timedelta(days=75)
     want = sum(10 + (date.fromisoformat(full["start"]) + timedelta(days=i) - day0).days for i in range(10))
     assert full["visits_flu"] == want and full["coverage"] == 100.0                                      # a full decade: the sum of its ten days, all of them reported
-    assert all(x["dec"] == 1 for x in r["first"])                                                      # the table of the first decades has nothing else
-    assert fc[0]["visits_flu"] > done[-1]["visits_flu"] * 0.6 and fc[-1]["visits_flu"] >= fc[0]["visits_flu"]   # the visits grow: the forecast goes on growing
-    assert fc[0]["visits_flu_low"] <= fc[0]["visits_flu"] <= fc[0]["visits_flu_high"]
+    assert fc[0]["partial"] or fc[0]["days"] == 0
+    if fc[0]["partial"]:
+        assert fc[0]["visits_flu"] >= fc[0]["days"] * 10 and fc[0]["visits_flu_low"] <= fc[0]["visits_flu"] <= fc[0]["visits_flu_high"]
+    assert fc[-1]["visits_flu"] >= fc[1]["visits_flu"] > done[-1]["visits_flu"] * 0.5               # the visits grow: the forecast goes on growing
+    assert all(x["visits_flu_low"] <= x["visits_flu"] <= x["visits_flu_high"] for x in fc)
     assert all(0 <= x["occupancy"] <= 150 for x in fc if x["occupancy"] is not None)
     assert {x["beds_flu"] for x in fc} == {60}                                                         # the beds are not guessed
-    assert r["fits"]["visits_flu"]["n"] >= 6 and r["reliability"] in ("medium", "high")
+    assert r["fits"]["visits_flu"]["ok"] and r["reliability"] in ("medium", "high")
     assert forecast.decades(connect(), SU, ref.isoformat(), region_id=2)["rows"] == []                  # a region with no reports: an empty answer, no error
 
 
@@ -306,26 +310,33 @@ def test_decades_api_and_the_excel_sheet(client):
         put_report(f, d.isoformat(), visits_flu=10 + k, visits=100 + k, visits_flu_amb=5, visits_flu_inp=5 + k, beds_occupied=20 + k // 5, beds_flu=60, beds_total=120, beds_vacant=10)
         d, k = d + timedelta(days=1), k + 1
     r = client.get("/api/forecast/decades").json()
-    assert r["ok"] and r["first"] and any(x["forecast"] for x in r["rows"]) and "fits" in r
+    assert r["ok"] and any(x["forecast"] for x in r["rows"]) and "fits" in r and "first" not in r
     assert client.get("/api/forecast/decades?region_id=2").json()["rows"] == []                          # a region with no reports
     x = client.get("/api/forecast/decades.xlsx")
     assert x.status_code == 200 and "prognoz_" in x.headers["content-disposition"]
     ws = openpyxl.load_workbook(io.BytesIO(x.content))["Прогноз"]
     cells = [c for row in ws.iter_rows(values_only=True) for c in row if c is not None]
-    assert "Прогноз" in cells and "Факт" in cells and "1-я декада каждого месяца: факт и прогноз" in cells and len(ws._charts) == 3
+    assert "Прогноз" in cells and "Факт" in cells and "Прогноз по декадам месяцев: факт и прогноз" in cells and len(ws._charts) == 3
+    assert not any("1-я декада" in str(c) for c in cells)                                               # no first-decade framing any more
     full = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/export?fmt=xlsx&d1={(ref - timedelta(days=5)).isoformat()}&d2={ref.isoformat()}").content))
     assert "Прогноз" in full.sheetnames                                                                  # the sheet is in the general export too
 
 
-def test_decades_without_enough_history_show_facts_and_no_forecast_rows(client):
+def test_decades_without_enough_history_say_not_enough_data(client):
+    import io
+    import openpyxl
     from datetime import timedelta
     from app import forecast
     from app.db import connect, today
     f = make_facility(1)
-    d = today() - timedelta(days=6)
+    d = today() - timedelta(days=4)
     while d < today():
         put_report(f, d.isoformat())
         d += timedelta(days=1)
     r = forecast.decades(connect(), {"id": 1, "role": "super_admin", "regions": None}, today().isoformat())
     assert r["rows"] and not r["ok"] and not any(x["forecast"] for x in r["rows"])                     # facts only: no rows of the forecast with empty figures
-    assert all(v["n"] < 3 for v in r["fits"].values())
+    assert all(not v["ok"] for v in r["fits"].values())
+    x = client.get("/api/forecast/decades.xlsx")
+    ws = openpyxl.load_workbook(io.BytesIO(x.content))["Прогноз"]
+    cells = [c for row in ws.iter_rows(values_only=True) for c in row if c is not None]
+    assert "Не хватает данных для прогноза" in cells and len(ws._charts) == 0
