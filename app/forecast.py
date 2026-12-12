@@ -76,6 +76,130 @@ def overview(c, user, ref: str | None = None, region_id=None, district_id=None, 
     return out
 
 
+# ---------------------------------------------------------------- decades (the first ten days of the month and the others)
+DEC_HORIZON = 6          # decades ahead: two months, so that the first decades of the next two months are covered
+DEC_FIT = 9              # the fit looks at most this many last decades
+MONTHS = {"ru": ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"],
+          "uz": ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]}
+
+
+def decade_bounds(d: date) -> tuple[date, date, int]:
+    """(first day, last day, number 1..3) of the decade of the date: 1-10, 11-20, 21-end of the month."""
+    k = 1 if d.day <= 10 else 2 if d.day <= 20 else 3
+    first = d.replace(day=(1, 11, 21)[k - 1])
+    last = d.replace(day=10 if k == 1 else 20) if k < 3 else ((d.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1))
+    return first, last, k
+
+
+def month_name(y: int, m: int, lang: str = "ru") -> str:
+    return f"{MONTHS['uz' if lang == 'uz' else 'ru'][m - 1].capitalize()} {y}"
+
+
+def _trend(points: list[tuple[int, float]], steps: list[int], floor: float = 0.0, cap: float | None = None) -> dict:
+    """Straight line through (index of decade, value): {step: (value, low, high)} and how reliable it is. The interval widens with the distance."""
+    n = len(points)
+    if n < 3:
+        return {"ok": False, "n": n, "level": "low", "r2": 0.0, "fc": {}}
+    b, a, r2, se = linreg([float(x) for x, _ in points], [y for _, y in points])
+    fc = {}
+    for k in steps:
+        y = a + b * k
+        w = 1.64 * se * (1 + 0.15 * max(k - points[-1][0], 0))
+        hi = y + w if cap is None else min(y + w, cap)
+        fc[k] = (min(max(y, floor), cap if cap is not None else 1e18), max(y - w, floor), max(hi, floor))
+    level = "low" if n < 4 else "high" if n >= 6 and r2 >= 0.6 else "medium"
+    return {"ok": True, "n": n, "level": level, "r2": round(r2, 2), "slope": round(b, 2), "fc": fc}
+
+
+def decades(c, user, ref: str | None = None, region_id=None, district_id=None, facility_id=None) -> dict:
+    """The figures by decades of the months (1-10, 11-20, 21-end) and the forecast of the next six: the visits with flu and ARVI, the hospitalised, the beds and the bed load.
+    The visits and the hospitalised are the sums of the days (what the facilities that sent a report in those days reported); the beds are the beds of the last day, the load is the mean of the days.
+    The forecast is a straight line through the daily means of the decades, brought to the same share of the facilities that reported (the network grows into the system: without it the line would
+    only follow the growth of the coverage) and then back to the coverage of today, so that it is comparable with the figures above it."""
+    st = all_settings(c)
+    ref_d = date.fromisoformat(ref) if ref else today()
+    gref = last_complete_day(ref_d, st)
+    first_row = c.execute("SELECT MIN(report_date) AS d FROM reports").fetchone()
+    out = {"ref": ref_d.isoformat(), "last_day": gref.isoformat(), "rows": [], "first": [], "ok": False, "reliability": "low", "method": "decades", "metrics": {}}
+    if not first_row or not first_row["d"]:
+        return out
+    start = max(date.fromisoformat(first_row["d"]), gref - timedelta(days=730))
+    tot = stats.daily_totals(c, user, start.isoformat(), gref.isoformat(), region_id, district_id, facility_id)
+    if not tot:
+        return out
+    fac_n = max(stats.facility_count(c, user, region_id, district_id, facility_id), 1)
+    active = {r["code"] for r in c.execute("SELECT code FROM indicators WHERE active=1")}
+    flows = [k for k in ("visits_flu", "visits_flu_inp") if k in active]
+    rows, idx = [], 0
+    d = decade_bounds(date.fromisoformat(min(tot)))[0]
+    while d <= gref:                                                  # the decades with data: from the first day of the reporting up to the last full day
+        a, b, k = decade_bounds(d)
+        days = [x for x in (a + timedelta(days=i) for i in range((min(b, gref) - a).days + 1)) if x.isoformat() in tot]
+        if days:
+            t = [tot[x.isoformat()] for x in days]
+            cov = min(sum(x["n"] for x in t) / len(t) / fac_n, 1.0)
+            row = {"year": a.year, "month": a.month, "dec": k, "start": a.isoformat(), "end": b.isoformat(), "len": (b - a).days + 1, "days": len(days), "complete": b <= gref,
+                   "forecast": False, "index": idx, "coverage": round(100 * cov, 1), "label": f"{a.day}–{b.day}.{a.month:02d}"}
+            for code in flows:
+                v = [x[code] for x in t if code in x]
+                row[code] = sum(v) if v else None
+                row[code + "_day"] = (sum(v) / len(v)) if v else None       # the mean day (the base of the forecast)
+            occ = [x["occupancy"] for x in t if x.get("occupancy") is not None]
+            row["occupancy"] = round(sum(occ) / len(occ), 1) if occ else None
+            last = t[-1]
+            row["beds_flu"], row["beds_flu_occ"], row["beds_occupied"] = last.get("beds_flu"), last.get("beds_flu_occ"), last.get("beds_occupied")
+            row["cov_f"] = cov
+            rows.append(row)
+        idx += 1
+        d = b + timedelta(days=1)
+    out["rows"] = rows
+    if not rows:
+        return out
+    # the forecast: the next decades after the last one that has data
+    fit_rows = [r for r in rows if r["days"] >= 3][-DEC_FIT:]                # a decade with one or two days of data is no base for anything
+    last_idx, cov_now, steps = rows[-1]["index"], (fit_rows[-1] if fit_rows else rows[-1])["cov_f"] or 0.0, []
+    d, k = decade_bounds(date.fromisoformat(rows[-1]["end"]) + timedelta(days=1))[0], 1
+    while len(steps) < DEC_HORIZON:
+        a, b, kk = decade_bounds(d)
+        steps.append((last_idx + k, a, b, kk))
+        d, k = b + timedelta(days=1), k + 1
+    fits = {}
+    for code in flows:
+        pts = [(r["index"], r[code + "_day"] / r["cov_f"]) for r in fit_rows if r.get(code + "_day") is not None and r["cov_f"] > 0.05]
+        fits[code] = _trend(pts, [s[0] for s in steps])
+    occ_pts = [(r["index"], r["occupancy"]) for r in fit_rows if r["occupancy"] is not None]
+    fits["occupancy"] = _trend(occ_pts, [s[0] for s in steps], 0.0, 150.0)
+    base = next((r for r in reversed(rows) if r.get("beds_flu_occ")), rows[-1])
+    for i, (ix, a, b, kk) in enumerate(steps):
+        row = {"year": a.year, "month": a.month, "dec": kk, "start": a.isoformat(), "end": b.isoformat(), "len": (b - a).days + 1, "days": 0, "complete": False, "forecast": True, "index": ix,
+               "coverage": None, "label": f"{a.day}–{b.day}.{a.month:02d}"}
+        for code in flows:
+            f = fits[code]["fc"].get(ix)
+            if f:
+                n = row["len"] * cov_now
+                row[code], row[code + "_low"], row[code + "_high"] = round(f[0] * n), round(f[1] * n), round(f[2] * n)
+            else:
+                row[code] = None
+        f = fits["occupancy"]["fc"].get(ix)
+        row["occupancy"] = round(f[0], 1) if f else None
+        row["occupancy_low"], row["occupancy_high"] = (round(f[1], 1), round(f[2], 1)) if f else (None, None)
+        row["beds_flu"] = base.get("beds_flu")                                   # the beds are taken as they are now: the forecast does not guess how many beds will be opened
+        row["beds_occupied"] = round(row["occupancy"] * base["beds_flu_occ"] / 100) if f and base.get("beds_flu_occ") else None
+        rows.append(row)
+    for r in rows:
+        r.pop("cov_f", None)
+        r.pop("visits_flu_day", None)
+        r.pop("visits_flu_inp_day", None)
+    out["rows"] = rows
+    out["first"] = [r for r in rows if r["dec"] == 1]
+    out["fits"] = {k: {"ok": v["ok"], "n": v["n"], "level": v["level"], "r2": v["r2"]} for k, v in fits.items()}
+    lv = [v["level"] for v in fits.values() if v["ok"]]
+    out["ok"] = bool(lv)
+    out["reliability"] = "low" if (not lv or "low" in lv) else "medium" if "medium" in lv else "high"
+    out["coverage_now"] = round(100 * cov_now, 1)
+    return out
+
+
 def _growth(tot: dict, code: str, ref_d: date, mode: str = "sum") -> tuple[float | None, float, float]:
     """(growth %, previous, last) of the last 3 days against the previous 3 days; None without enough data."""
     def win(a, b):

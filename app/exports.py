@@ -45,6 +45,18 @@ XU = {
     "Календарь сдачи: какая доля учреждений региона сдала отчёт в этот день, %": "Topshirish kalendari: viloyat muassasalarining qancha qismi o‘sha kuni hisobot topshirdi, %",
     "Не сдали отчёт за период": "Davr mobaynida hisobot topshirmaganlar", "Последний отчёт": "Oxirgi hisobot", "Все учреждения сдали отчёт": "Barcha muassasalar hisobot topshirdi",
     "Всего": "Jami", "Учреждений": "Muassasalar", " (расч.)": " (hisoblangan)", "Итоги по регионам: отчёты за период": "Viloyatlar bo‘yicha yakunlar: davr uchun hisobotlar",
+    "Прогноз": "Prognoz", "Статус": "Holat", "Факт": "Fakt", "Идёт (неполная)": "Davom etmoqda (to‘liq emas)", "Месяц": "Oy", "Декада": "Dekada",
+    "Прогноз: 1-я декада месяцев (1–10 числа)": "Prognoz: oylarning 1-dekadasi (1–10-sanalar)", "Обращения: грипп и ОРВИ": "Murojaatlar: gripp va ORVI", "Госпитализации: грипп и ОРВИ": "Yotqizilganlar: gripp va ORVI",
+    "Коек для гриппа и ОРВИ": "Gripp va ORVI uchun o‘rinlar", "Занято коек": "Band o‘rinlar", "Загрузка, %": "Bandlik, %", "Охват отчётностью, %": "Hisobot qamrovi, %",
+    "Недостаточно данных для прогноза: нужны отчёты хотя бы за несколько недель.": "Prognoz uchun ma’lumot yetarli emas: kamida bir necha haftalik hisobotlar kerak.",
+    "1-я декада каждого месяца: факт и прогноз": "Har oyning 1-dekadasi: fakt va prognoz", "Все декады и интервал прогноза (90%)": "Barcha dekadalar va prognoz oralig‘i (90%)",
+    "Обращения: факт": "Murojaatlar: fakt", "Обращения: прогноз": "Murojaatlar: prognoz", "Прогноз: от": "Prognoz: dan", "Прогноз: до": "Prognoz: gacha", "Госпитализации: факт": "Yotqizilganlar: fakt",
+    "Госпитализации: прогноз": "Yotqizilganlar: prognoz", "Загрузка: факт, %": "Bandlik: fakt, %", "Загрузка: прогноз, %": "Bandlik: prognoz, %",
+    "Обращения: грипп и ОРВИ по декадам": "Murojaatlar: gripp va ORVI, dekadalar bo‘yicha", "Госпитализации: грипп и ОРВИ по декадам": "Yotqizilganlar: gripp va ORVI, dekadalar bo‘yicha", "Загрузка коек, %: факт и прогноз": "O‘rinlar bandligi, %: fakt va prognoz",
+    "Как считается прогноз:": "Prognoz qanday hisoblanadi:", "Надёжность прогноза: ": "Prognoz ishonchliligi: ", "низкая": "past", "средняя": "o‘rtacha", "высокая": "yuqori", "Прогноз не построен: мало данных.": "Prognoz tuzilmadi: ma’lumot kam.",
+    "Обращения и госпитализации за декаду — сумма по дням (по отчётам, сданным в эти дни). Койки — на последний день декады, загрузка — среднее по дням.": "Dekada uchun murojaatlar va yotqizilganlar — kunlar yig‘indisi (shu kunlari topshirilgan hisobotlar bo‘yicha). O‘rinlar — dekadaning oxirgi kuniga, bandlik — kunlar bo‘yicha o‘rtacha.",
+    "Прогноз — прямая линия по средним суткам прошлых декад (до 9 последних), приведённым к одинаковой доле сдавших учреждений, затем возвращённая к сегодняшнему охвату. Интервал расширяется с удалением.": "Prognoz — o‘tgan dekadalarning o‘rtacha sutkalari (oxirgi 9 tagacha) bo‘yicha to‘g‘ri chiziq; ular hisobot topshirgan muassasalarning bir xil ulushiga keltirilib, so‘ng bugungi qamrovga qaytariladi. Oraliq uzoqlashgan sari kengayadi.",
+    "Число коек в прогнозе равно текущему: прогноз не угадывает, сколько коек откроют. Это инструмент планирования, а не эпидемиологический вывод; при малом числе декад надёжность низкая.": "Prognozdagi o‘rinlar soni hozirgisiga teng: prognoz nechta o‘rin ochilishini taxmin qilmaydi. Bu rejalashtirish vositasi, epidemiologik xulosa emas; dekadalar kam bo‘lsa, ishonchlilik past.",
     "Вопросы": "Savollar", "Регионов с отчётом": "Hisobotli viloyatlar", "Скорая помощь: динамика по дням": "Tez yordam: kunlar bo‘yicha dinamika",
     "Числа скорой помощи не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.": "Tez yordam raqamlari kasalxona raqamlariga qo‘shilmaydi: tez yordam olib kelgan bemorni kasalxona ham hisoblaydi.", "Скорая помощь": "Tez yordam", "Скорая помощь: вызовы и госпитализации по регионам": "Tez yordam: viloyatlar bo‘yicha chaqiruvlar va yotqizilganlar", "Дней с отчётом": "Hisobotli kunlar", "Доля ОРВИ, %": "ORVI ulushi, %", "Вопрос": "Savol", "Название в таблицах": "Jadvallardagi nomi", "Формулировка вопроса": "Savol matni", "Уточняет вопрос": "Qaysi savolga qo‘shimcha",
     "Вопросы анкеты, по которым построены таблицы": "Jadvallar tuzilgan anketa savollari", "Свободные койки": "Bo‘sh o‘rinlar", "Занятость, %": "Band qilinganlik, %",
@@ -444,6 +456,98 @@ def _leadership(ws, b: dict, L, lang: str, org: str, title: str, period: str) ->
     ws.oddFooter.center.text = L("Страница &P из &N")
 
 
+def _forecast_sheet(ws, c, user, d2, region_id, district_id, facility_id, filters: str, org: str, period: str, lang: str) -> None:
+    """The sheet «Прогноз»: the first ten days of every month (the visits with flu and ARVI, the hospitalised, the beds for flu, the bed load) and the forecast of the same figures for the next
+    months; below it all the decades with the interval of the forecast and the chart. The method is written under the tables."""
+    from . import forecast as fc
+    L = tr(lang)
+    ref = min(d2, today_iso())
+    r = fc.decades(c, user, ref, region_id, district_id, facility_id)
+    names = fc.MONTHS["uz" if lang == "uz" else "ru"]
+    dec_name = lambda x: f"{names[x['month'] - 1].capitalize()} {x['year']}"
+    status = lambda x: L("Прогноз") if x["forecast"] else L("Факт") if x["complete"] else L("Идёт (неполная)")
+    heads = ["№", L("Месяц"), L("Декада"), L("Статус"), L("Обращения: грипп и ОРВИ"), L("Госпитализации: грипп и ОРВИ"), L("Коек для гриппа и ОРВИ"), L("Занято коек"), L("Загрузка, %"), L("Охват отчётностью, %")]
+    r0 = _sheet_title(ws, L("Прогноз: 1-я декада месяцев (1–10 числа)"), period, filters, org, 18, lang)
+    if not r["rows"]:
+        ws.cell(row=r0, column=1, value=L("Недостаточно данных для прогноза: нужны отчёты хотя бы за несколько недель."))
+        return
+    first = r["first"]
+    prev = None
+    body = []
+    for i, x in enumerate(first, 1):
+        body.append([i, dec_name(x), x["label"], status(x), x.get("visits_flu"), x.get("visits_flu_inp"), x.get("beds_flu"), x.get("beds_occupied"), x.get("occupancy"), x.get("coverage")])
+    ws.cell(row=r0, column=1, value=L("1-я декада каждого месяца: факт и прогноз")).font = Font(bold=True)
+    end = _table(ws, r0 + 1, heads, body, None, [5, 22, 12, 16, 16, 16, 14, 12, 12, 12] + [12] * 8, 64)
+    for rr in range(r0 + 2, end + 1):                                                                 # the forecast rows are shaded and in italics: they are not facts
+        if ws.cell(row=rr, column=4).value == L("Прогноз"):
+            for j in range(1, len(heads) + 1):
+                ws.cell(row=rr, column=j).fill = PatternFill("solid", fgColor="FFF6DD")
+                ws.cell(row=rr, column=j).font = Font(italic=True)
+    ws.auto_filter.ref = None
+    ws.freeze_panes = None
+    # the second table: every decade, the forecast with its interval; the chart stands on the same columns
+    start = end + 3
+    ws.cell(row=start - 1, column=1, value=L("Все декады и интервал прогноза (90%)")).font = Font(bold=True)
+    heads2 = ["№", L("Месяц"), L("Декада"), L("Статус"), L("Обращения: факт"), L("Обращения: прогноз"), L("Прогноз: от"), L("Прогноз: до"), L("Госпитализации: факт"), L("Госпитализации: прогноз"),
+              L("Прогноз: от"), L("Прогноз: до"), L("Коек для гриппа и ОРВИ"), L("Занято коек"), L("Загрузка: факт, %"), L("Загрузка: прогноз, %"), L("Прогноз: от"), L("Прогноз: до")]
+    body2 = []
+    for i, x in enumerate(r["rows"], 1):
+        f = x["forecast"]
+        body2.append([i, dec_name(x), x["label"], status(x), None if f else x.get("visits_flu"), x.get("visits_flu") if f else None, x.get("visits_flu_low"), x.get("visits_flu_high"),
+                      None if f else x.get("visits_flu_inp"), x.get("visits_flu_inp") if f else None, x.get("visits_flu_inp_low"), x.get("visits_flu_inp_high"), x.get("beds_flu"), x.get("beds_occupied"),
+                      None if f else x.get("occupancy"), x.get("occupancy") if f else None, x.get("occupancy_low"), x.get("occupancy_high")])
+    end2 = _table(ws, start, heads2, body2, None, None, 64)
+    ws.freeze_panes = None
+    ws.auto_filter.ref = None
+    for rr in range(start + 1, end2 + 1):
+        if ws.cell(row=rr, column=4).value == L("Прогноз"):
+            for j in range(1, len(heads2) + 1):
+                ws.cell(row=rr, column=j).fill = PatternFill("solid", fgColor="FFF6DD")
+    cats = Reference(ws, min_col=3, min_row=start + 1, max_row=end2)
+    for k, (title, cols, anchor) in enumerate(((L("Обращения: грипп и ОРВИ по декадам"), (5, 6), "A"), (L("Госпитализации: грипп и ОРВИ по декадам"), (9, 10), "I"))):
+        ch = _bar(title, False, stacked=True, height=8.5, width=17)
+        ch.add_data(Reference(ws, min_col=cols[0], max_col=cols[1], min_row=start, max_row=end2), titles_from_data=True)
+        ch.set_categories(cats)
+        ch.series[0].graphicalProperties.solidFill = BLUE_C
+        ch.series[1].graphicalProperties.solidFill = AMBER_C
+        ws.add_chart(ch, f"{anchor}{end2 + 3}")
+    ch = _bar(L("Загрузка коек, %: факт и прогноз"), False, stacked=True, height=8.5, width=17)
+    ch.add_data(Reference(ws, min_col=15, max_col=16, min_row=start, max_row=end2), titles_from_data=True)
+    ch.set_categories(cats)
+    ch.series[0].graphicalProperties.solidFill = GREEN_C
+    ch.series[1].graphicalProperties.solidFill = AMBER_C
+    ch.y_axis.scaling.min = 0
+    ws.add_chart(ch, f"A{end2 + 21}")
+    note = end2 + 40
+    for k, text in enumerate((L("Как считается прогноз:"),
+                              L("Обращения и госпитализации за декаду — сумма по дням (по отчётам, сданным в эти дни). Койки — на последний день декады, загрузка — среднее по дням."),
+                              L("Прогноз — прямая линия по средним суткам прошлых декад (до 9 последних), приведённым к одинаковой доле сдавших учреждений, затем возвращённая к сегодняшнему охвату. Интервал расширяется с удалением."),
+                              L("Число коек в прогнозе равно текущему: прогноз не угадывает, сколько коек откроют. Это инструмент планирования, а не эпидемиологический вывод; при малом числе декад надёжность низкая."),
+                              (L("Надёжность прогноза: ") + {"low": L("низкая"), "medium": L("средняя"), "high": L("высокая")}[r["reliability"]]) if r.get("ok") else L("Прогноз не построен: мало данных."))):
+        ws.cell(row=note + k, column=1, value=text).font = Font(bold=(k == 0), size=10)
+        ws.merge_cells(start_row=note + k, start_column=1, end_row=note + k, end_column=14)
+        ws.cell(row=note + k, column=1).alignment = Alignment(wrap_text=True, vertical="top")
+        ws.row_dimensions[note + k].height = 15 if k == 0 else 30
+    _signatures(ws, note + 5, 14, lang)
+    _print(ws, r0 + 1, 18, lang=lang)
+
+
+def forecast_xlsx(c, user, ref: str | None, region_id=None, district_id=None, facility_id=None, lang: str = "ru") -> bytes:
+    """The workbook with the sheet «Прогноз» alone (the button of the page of the forecast)."""
+    ref = ref or today_iso()
+    wb = Workbook()
+    wb.active.title = tr(lang)("Прогноз")
+    _forecast_sheet(wb.active, c, user, ref, region_id, district_id, facility_id, describe(c, region_id, district_id, facility_id, lang), org_title(all_settings(c), lang), ref, lang)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def today_iso() -> str:
+    from .db import today
+    return today().isoformat()
+
+
 def _ems_sheet(ws5, eo: dict, filters: str, org: str, period: str, lang: str) -> None:
     """The sheet of the ambulance service: a row per region with the sums of the period, the total row and the signatures."""
     L = tr(lang)
@@ -546,6 +650,7 @@ def xlsx(c, user, d1, d2, region_id=None, district_id=None, facility_id=None, ki
         ws3.cell(row=end, column=4, value=(round(100 * (cur - prev) / prev, 1) if prev else "—"))
     _signatures(ws3, end, len(heads3), lang)
     _print(ws3, r0, len(heads3), lang=lang)
+    _forecast_sheet(wb.create_sheet(L("Прогноз")), c, user, d2, region_id, district_id, facility_id, b["filters"], org, period, lang)
     # ---- sheet: the ambulance service (a second source: beside the hospitals, never added to them)
     from . import ems as _ems
     _ems_sheet(wb.create_sheet(L("Скорая помощь")), _ems.overview(c, user, d1, d2, region_id), b["filters"], org, period, lang)

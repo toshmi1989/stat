@@ -261,3 +261,57 @@ def test_return_old_form_conflicts_only(client):
     with tx() as c:
         st = {r["facility_id"]: r["status"] for r in c.execute("SELECT facility_id, status FROM reports")}
     assert st[bad] == "returned" and st[ok] == "sent"
+
+
+def test_decades_first_ten_days_and_the_forecast(client):
+    """Visits and hospitalised by the decades of the months; the forecast of the next six follows the growth and is clamped; the beds stay as they are."""
+    from datetime import date, timedelta
+    from app import forecast
+    from app.db import connect, today
+    f = make_facility(1)
+    ref = today()
+    d = ref - timedelta(days=75)
+    k = 0
+    while d < ref:                                                                  # 75 days of growing visits, one facility that reports every day
+        put_report(f, d.isoformat(), visits_flu=10 + k, visits=100 + k, visits_flu_amb=5, visits_flu_inp=5 + k, beds_occupied=20 + k // 5, beds_flu=60, beds_total=120, beds_vacant=10)
+        d, k = d + timedelta(days=1), k + 1
+    c = connect()
+    SU = {"id": 1, "role": "super_admin", "regions": None}
+    r = forecast.decades(c, SU, ref.isoformat())
+    assert r["ok"] and r["rows"] and r["first"]
+    done, fc = [x for x in r["rows"] if not x["forecast"]], [x for x in r["rows"] if x["forecast"]]
+    assert len(fc) == forecast.DEC_HORIZON and all(x["forecast"] for x in fc) and done[-1]["index"] + 1 == fc[0]["index"]
+    full = next(x for x in done if x["complete"] and x["days"] == 10)
+    day0 = ref - timedelta(days=75)
+    want = sum(10 + (date.fromisoformat(full["start"]) + timedelta(days=i) - day0).days for i in range(10))
+    assert full["visits_flu"] == want and full["coverage"] == 100.0                                      # a full decade: the sum of its ten days, all of them reported
+    assert all(x["dec"] == 1 for x in r["first"])                                                      # the table of the first decades has nothing else
+    assert fc[0]["visits_flu"] > done[-1]["visits_flu"] * 0.6 and fc[-1]["visits_flu"] >= fc[0]["visits_flu"]   # the visits grow: the forecast goes on growing
+    assert fc[0]["visits_flu_low"] <= fc[0]["visits_flu"] <= fc[0]["visits_flu_high"]
+    assert all(0 <= x["occupancy"] <= 150 for x in fc if x["occupancy"] is not None)
+    assert {x["beds_flu"] for x in fc} == {60}                                                         # the beds are not guessed
+    assert r["fits"]["visits_flu"]["n"] >= 6 and r["reliability"] in ("medium", "high")
+    assert forecast.decades(connect(), SU, ref.isoformat(), region_id=2)["rows"] == []                  # a region with no reports: an empty answer, no error
+
+
+def test_decades_api_and_the_excel_sheet(client):
+    import io
+    import openpyxl
+    from datetime import timedelta
+    from app.db import today
+    f = make_facility(1)
+    ref = today()
+    d, k = ref - timedelta(days=60), 0
+    while d < ref:
+        put_report(f, d.isoformat(), visits_flu=10 + k, visits=100 + k, visits_flu_amb=5, visits_flu_inp=5 + k, beds_occupied=20 + k // 5, beds_flu=60, beds_total=120, beds_vacant=10)
+        d, k = d + timedelta(days=1), k + 1
+    r = client.get("/api/forecast/decades").json()
+    assert r["ok"] and r["first"] and any(x["forecast"] for x in r["rows"]) and "fits" in r
+    assert client.get("/api/forecast/decades?region_id=2").json()["rows"] == []                          # a region with no reports
+    x = client.get("/api/forecast/decades.xlsx")
+    assert x.status_code == 200 and "prognoz_" in x.headers["content-disposition"]
+    ws = openpyxl.load_workbook(io.BytesIO(x.content))["Прогноз"]
+    cells = [c for row in ws.iter_rows(values_only=True) for c in row if c is not None]
+    assert "Прогноз" in cells and "Факт" in cells and "1-я декада каждого месяца: факт и прогноз" in cells and len(ws._charts) == 3
+    full = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/export?fmt=xlsx&d1={(ref - timedelta(days=5)).isoformat()}&d2={ref.isoformat()}").content))
+    assert "Прогноз" in full.sheetnames                                                                  # the sheet is in the general export too

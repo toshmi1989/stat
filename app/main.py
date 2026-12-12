@@ -567,6 +567,37 @@ def api_hosp_disch(request: Request):
         c.close()
 
 
+@app.get("/api/forecast/decades")
+def api_forecast_decades(request: Request, ref: str | None = None):
+    """The first ten days of the months, the other decades and the forecast of the next ones (visits, hospitalised, beds, the bed load)."""
+    u = me(request)
+    f = filters(request)
+    check_scope_filters(u, f)
+    c = connect()
+    try:
+        return forecast.decades(c, u, ref, **f)
+    finally:
+        c.close()
+
+
+@app.get("/api/forecast/decades.xlsx")
+def api_forecast_decades_xlsx(request: Request, ref: str | None = None):
+    """The Excel of the forecast by decades (the sheet «Прогноз» alone) for the territory of the filters."""
+    u = me(request)
+    f = filters(request)
+    check_scope_filters(u, f)
+    lang = web_lang(request)
+    c = connect()
+    try:
+        data = exports.forecast_xlsx(c, u, ref, lang=lang, **f)
+        audit(c, "export", "forecast", "xlsx", dict(f))
+        c.commit()
+    finally:
+        c.close()
+    name = f"prognoz_{ref or today().isoformat()}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.get("/api/forecast")
 def api_forecast(request: Request, ref: str | None = None):
     u = me(request)
