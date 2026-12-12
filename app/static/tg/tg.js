@@ -23,7 +23,7 @@
       errs: "Проверьте числа", warns: "Обратите внимание", saved: "Отчёт отправлен", savedFix: "Исправления отправлены", thanks: "Спасибо! Данные учтены.", late: "Отчёт принят с опозданием.", close: "Закрыть", again: "Отправить за другой день или учреждение",
       note: "Сообщение для Министерства", noteHint: "Необязательно. Конфиденциально: видит только Министерство.", noteAdd: "Добавить сообщение", noteSent: "Сообщение для Министерства отправлено.",
       pinned: "Учреждение закреплено за вами", pinnedSub: "Напоминания о сводке придут только по нему.", pinnedCard: "Это учреждение закреплено за вами", pinnedCardSub: "В следующий раз страница откроется на нём сразу, а напоминания о несданной сводке придут только по нему. Сменить можно вверху страницы.",
-      fill: "Заполните все поля", ver: "версия {n}", net: "Нет связи. Проверьте интернет и повторите.", ambOver: "Амбулаторных больше, чем всех обращений с гриппом и ОРВИ",
+      fill: "Заполните все поля", ver: "версия {n}", net: "Нет связи. Проверьте интернет и повторите.", ambOver: "Амбулаторных ({a}) больше, чем всех обращений с гриппом и ОРВИ ({f}). Исправьте: амбулаторных не может быть больше.",
       vzFlu: "Койки для гриппа и ОРВИ", vzFluOf: "{a} из {b} ({p}%)", vzShare: "Грипп и ОРВИ среди всех обращений", vzAmb: "Амбулаторно", vzInp: "В стационар", vzLoad: "Загрузка стационара", vzLoadNote: "{a} больных на {b} коек для гриппа",
       vzNoBeds: "Койки для гриппа не указаны", sevExtreme: "Крайне тяжёлые", sevSevere: "Тяжёлые", sevModerate: "Средней тяжести", sevRest: "Не распределено", vzOver: "по тяжести указано больше, чем лежит в стационаре",
       vzOut: "Занято {a} + свободно {b} = {c} из {d}", kVisits: "Обращения (грипп, ОРВИ)", kIn: "В стационаре", kLoad: "Загрузка",
@@ -40,7 +40,7 @@
       errs: "Sonlarni tekshiring", warns: "Diqqat qiling", saved: "Hisobot yuborildi", savedFix: "Tuzatishlar yuborildi", thanks: "Rahmat! Ma’lumotlar hisobga olindi.", late: "Hisobot kechikib qabul qilindi.", close: "Yopish", again: "Boshqa kun yoki muassasa uchun yuborish",
       note: "Vazirlikka xabar", noteHint: "Majburiy emas. Maxfiy: faqat Vazirlik ko‘radi.", noteAdd: "Xabar qo‘shish", noteSent: "Vazirlikka xabar yuborildi.",
       pinned: "Muassasa sizga biriktirildi", pinnedSub: "Hisobot haqidagi eslatmalar faqat shu muassasa bo‘yicha keladi.", pinnedCard: "Bu muassasa sizga biriktirildi", pinnedCardSub: "Keyingi safar sahifa darhol shu muassasada ochiladi, topshirilmagan hisobot haqidagi eslatmalar ham faqat shu muassasa bo‘yicha keladi. Sahifaning yuqorisidan almashtirish mumkin.",
-      fill: "Barcha maydonlarni to‘ldiring", ver: "{n}-versiya", net: "Aloqa yo‘q. Internetni tekshirib, qayta urining.", ambOver: "Ambulatoriya gripp va ORVI bilan jami murojaatlardan ko‘p",
+      fill: "Barcha maydonlarni to‘ldiring", ver: "{n}-versiya", net: "Aloqa yo‘q. Internetni tekshirib, qayta urining.", ambOver: "Ambulatoriya ({a}) gripp va ORVI bilan jami murojaatlardan ({f}) ko‘p. Tuzating: ambulatoriya jamidan ko‘p bo‘lishi mumkin emas.",
       vzFlu: "Gripp va ORVI uchun o‘rinlar", vzFluOf: "{b} tadan {a} ({p}%)", vzShare: "Barcha murojaatlar ichida gripp va ORVI", vzAmb: "Ambulatoriya", vzInp: "Statsionarga", vzLoad: "Statsionar bandligi", vzLoadNote: "gripp uchun {b} ta o‘ringa {a} bemor",
       vzNoBeds: "Gripp uchun o‘rinlar ko‘rsatilmagan", sevExtreme: "O‘ta og‘ir", sevSevere: "Og‘ir", sevModerate: "O‘rta og‘irlikda", sevRest: "Taqsimlanmagan", vzOver: "og‘irlik bo‘yicha statsionarda yotganlardan ko‘p ko‘rsatilgan",
       vzOut: "Band {a} + bo‘sh {b} = {c} / {d}", kVisits: "Murojaatlar (gripp, ORVI)", kIn: "Statsionarda", kLoad: "Bandlik",
@@ -128,7 +128,7 @@
   const stepMissing = st => st.qs.filter(q => !isNum(V(q.code))).length;
   const localErrors = () => {
     const e = [], f = V("visits_flu"), a = V("visits_flu_amb");
-    if (isNum(f) && isNum(a) && a > f) e.push(T("ambOver"));
+    if (isNum(f) && isNum(a) && a > f) e.push(T("ambOver", { a, f }));
     return e;
   };
   function calcReach() { let i = 0; while (i < S.steps.length && !stepMissing(S.steps[i])) i++; S.reach = Math.max(S.reach, i); }
@@ -344,6 +344,7 @@
     const box = $("f-" + code); if (!box) return;
     const v = V(code), pv = S.form.prev[code], d = $("d-" + code);
     box.classList.toggle("filled", isNum(v)); box.classList.toggle("empty", !isNum(v));
+    box.classList.toggle("bad", (code === "visits_flu_amb" || code === "visits_flu") && localErrors().length > 0);
     if (d) {
       if (isNum(v) && isNum(pv) && S.form.prev_date && !isAuto(byCode(code))) { const x = v - pv; d.innerHTML = `${T("yday")}: <b>${pv}</b> · ${x === 0 ? T("sameAsY") : `<b>${x > 0 ? "▲ +" : "▼ "}${x}</b>`}`; } else d.innerHTML = "";
     }
