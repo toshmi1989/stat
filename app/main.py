@@ -387,6 +387,22 @@ def api_ems(request: Request, region_id: int | None = None):
         c.close()
 
 
+@app.get("/api/ems/dynamics")
+def api_ems_dynamics(request: Request, metrics: str = "ems_orvi", regions: str = "", region_id: int | None = None):
+    """The course by days of the figures of the ambulance service: the whole territory or up to 5 regions side by side."""
+    u = me(request)
+    d1, d2 = period(request)
+    rids = [int(x) for x in regions.split(",") if x.isdigit()][:5]
+    for r in rids:
+        check_region(u, r)
+    ms = [m for m in metrics.split(",") if re.fullmatch(r"[a-z0-9_]{1,40}", m)][:8]
+    c = connect()
+    try:
+        return ems.dynamics(c, u, d1, d2, ms, rids or None, region_id)
+    finally:
+        c.close()
+
+
 @app.get("/api/ems/export.xlsx")
 def api_ems_export(request: Request, region_id: int | None = None):
     """The Excel of the page of the ambulance service for the period (by region and by day); the regions are the ones the person may see."""

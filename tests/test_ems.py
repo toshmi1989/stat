@@ -366,3 +366,19 @@ def test_the_workbook_of_the_reports_has_a_sheet_per_day_with_a_report(client):
     assert one.status_code == 200 and openpyxl.load_workbook(io.BytesIO(one.content)).sheetnames == ["Сводка по дням"]
     client.cookies.set("lang", "uz")
     assert openpyxl.load_workbook(io.BytesIO(client.get(f"/api/ems/reports.xlsx?d1={d0}&d2={d2}").content)).sheetnames[0] == "Kunlar bo‘yicha xulosa"
+
+
+def test_the_dynamics_of_the_ambulance_service_for_the_whole_territory_and_per_region(client):
+    from app.db import today
+    t0 = today()
+    d0, d1, d2 = (t0 - timedelta(days=3)).isoformat(), (t0 - timedelta(days=2)).isoformat(), (t0 - timedelta(days=1)).isoformat()
+    _rep(1, d0, 100, 20, 2)
+    _rep(1, d2, 200, 80, 5)
+    _rep(3, d2, 50, 10, 1)                                                                          # d1: nobody sent anything
+    r = client.get(f"/api/ems/dynamics?d1={d0}&d2={d2}&metrics=ems_orvi,ems_share").json()
+    s = {x["metric"]: x["points"] for x in r["series"]}
+    assert r["dates"] == [d0, d1, d2] and s["ems_orvi"] == [20, None, 90] and s["ems_share"] == [20.0, None, 36.0]     # the sum of the regions; a day without reports is a gap, not a zero
+    cmp_ = client.get(f"/api/ems/dynamics?d1={d0}&d2={d2}&metrics=ems_orvi&regions=1,3").json()["series"]
+    assert [(x["region_id"], x["points"]) for x in cmp_] == [(1, [20, None, 80]), (3, [None, None, 10])]
+    assert client.get(f"/api/ems/dynamics?d1={d0}&d2={d2}&metrics=ems_orvi&region_id=3").json()["series"][0]["points"] == [None, None, 10]     # the region chosen on the page
+    assert client.get(f"/api/ems/dynamics?d1={d0}&d2={d2}&metrics=nope").json()["series"][0]["metric"] == "ems_orvi"                       # an unknown figure is dropped
