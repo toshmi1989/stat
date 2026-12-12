@@ -58,7 +58,9 @@ def facility_totals(days: dict, inds) -> dict:
 
 
 def derive(t: dict) -> dict:
-    flu = t.get("beds_flu", 0)
+    # The load is the patients ÷ the beds of the facilities that ANSWERED about the patients: a facility that has not answered yet (it still sent the old questionnaire) has beds in the total,
+    # but no patients, and would pull the percentage down.
+    flu = t["beds_flu_occ"] if "beds_flu_occ" in t else t.get("beds_flu", 0)
     if "beds_occupied" not in t:  # nobody reported the patients in hospital: no occupancy, no free beds
         t["beds_free"], t["occupancy"] = None, None
         return t
@@ -86,7 +88,10 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
             continue
         did, rid = ld["where"][fid]
         key = "all" if group == "all" else rid if group == "region" else did if group == "district" else fid
-        add(groups[key], facility_totals(inside, inds), inds)
+        ft = facility_totals(inside, inds)
+        add(groups[key], ft, inds)
+        if "beds_occupied" in ft:
+            groups[key]["beds_flu_occ"] = groups[key].get("beds_flu_occ", 0) + ft.get("beds_flu", 0)
         n[key] += 1
     for k, t in groups.items():
         derive(t)
@@ -162,6 +167,8 @@ def daily_totals(c, user, d1: str, d2: str, region_id=None, district_id=None, fa
         for dt, vals in days.items():
             out[dt]["n"] += 1
             add(out[dt], vals, inds)
+            if "beds_occupied" in vals:
+                out[dt]["beds_flu_occ"] = out[dt].get("beds_flu_occ", 0) + vals.get("beds_flu", 0)
     for t in out.values():
         derive(t)
     return dict(out)

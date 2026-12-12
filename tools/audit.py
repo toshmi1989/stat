@@ -122,6 +122,8 @@ def run(args) -> None:
             for code, days in codes.items():
                 agg = (inds.get(code) or {"agg": "sum"})["agg"]
                 tot[code] += sum(days.values()) if agg == "sum" else max(days.values()) if agg == "max" else days[max(days)]
+            if "beds_occupied" in codes and "beds_flu" in codes:                 # the load = the patients ÷ the beds of the facilities that answered about the patients
+                tot["beds_flu_occ"] += codes["beds_flu"][max(codes["beds_flu"])]
         return tot
 
     # ---------------- A. the data as entered
@@ -202,10 +204,10 @@ def run(args) -> None:
             say("FAIL" if t.get("reported") != n_rep else "OK", f"{label}: «сдали» {t.get('reported')} (в базе {n_rep})")
             say("FAIL" if k["not_reported"] < 0 or k["not_reported"] != k["facilities"] - k["reported"] and k["facilities"] >= k["reported"] else "OK",
                 f"{label}: учреждений {k['facilities']}, сдали {k['reported']}, не сдали {k['not_reported']}")
-            if tot.get("beds_flu"):
-                occ = round(100 * tot["beds_occupied"] / tot["beds_flu"], 1)
-                say("FAIL" if t.get("occupancy") != occ else "OK", f"{label}: загрузка коек: панель {t.get('occupancy')}% / пересчёт {occ}% ({tot['beds_occupied']:g} из {tot['beds_flu']:g})")
-                free = tot.get("beds_vacant") if "beds_vacant" in tot else max(tot["beds_flu"] - tot["beds_occupied"], 0)
+            if tot.get("beds_flu_occ"):
+                occ = round(100 * tot["beds_occupied"] / tot["beds_flu_occ"], 1)
+                say("FAIL" if t.get("occupancy") != occ else "OK", f"{label}: загрузка коек: панель {t.get('occupancy')}% / пересчёт {occ}% ({tot['beds_occupied']:g} из {tot['beds_flu_occ']:g} коек учреждений, ответивших о больных; всего коек для гриппа {tot['beds_flu']:g})")
+                free = tot.get("beds_vacant") if "beds_vacant" in tot else max(tot["beds_flu_occ"] - tot["beds_occupied"], 0)
                 say("FAIL" if t.get("beds_free") != free else "OK", f"{label}: свободные койки: панель {t.get('beds_free')} / пересчёт {free:g}")
             # regions
             rt = stats.regions_table(c, U, a, b)["rows"]
@@ -217,8 +219,8 @@ def run(args) -> None:
                     sums[code] += v
                     if abs((r["values"].get(code) or 0) - v) > tolerance:
                         reg_bad.append(f"{r['name']} {code}: {r['values'].get(code)} / {round(v, 4):g}")
-                if tr.get("beds_flu"):
-                    o = round(100 * tr["beds_occupied"] / tr["beds_flu"], 1)
+                if tr.get("beds_flu_occ"):
+                    o = round(100 * tr["beds_occupied"] / tr["beds_flu_occ"], 1)
                     if r["values"].get("occupancy") != o:
                         occ_bad.append(f"{r['name']}: {r['values'].get('occupancy')}% / {o}%")
                 if r["reported"] != len(fids):
@@ -287,40 +289,45 @@ def run(args) -> None:
     # ---------------- C. growth percentages
     head("C. Проценты роста в предупреждениях и покрытие")
     try:
-        ref = date.fromisoformat(d2)
-        flat = []
+        from app.db import all_settings
+        gref = forecast.last_complete_day(date.fromisoformat(d2), all_settings(c))
+        say("INFO", f"Рост в предупреждениях считается по последнему полному дню: {gref.isoformat()}" + (" (сегодняшний день ещё не закрыт сроком сдачи)" if gref.isoformat() != d2 else ""))
+        mism, plain_wrong = [], []
         checks = (("visits", "sum"), ("severe", "mean"), ("extreme", "mean"), ("visits_flu_inp", "sum"))
         for rid in rname:
-            tot = stats.daily_totals(c, U, (ref - timedelta(days=forecast.WINDOW)).isoformat(), d2, rid)
+            tot = stats.daily_totals(c, U, (gref - timedelta(days=forecast.WINDOW)).isoformat(), gref.isoformat(), rid)
             if not tot:
                 continue
-            n_by_day = {d: t["n"] for d, t in tot.items() if (ref - date.fromisoformat(d)).days < 6}
-            per6 = raw((ref - timedelta(days=5)).isoformat(), d2, {f for f in visible if where[f][1] == rid})
+            days = [(gref - timedelta(days=i)).isoformat() for i in range(6)]
+            per6 = raw(days[-1], days[0], {f for f in visible if where[f][1] == rid})
             for code, mode in checks:
                 if code not in active:
                     continue
-                g, a_, b_ = forecast._growth(tot, code, ref, mode)
-                if g is None:
+                full = [f for f, codes in per6.items() if len(codes.get(code, {})) == 6 and all(d in codes[code] for d in days)]
+                g_app, a_, b_ = forecast._growth_like(c, U, rid, code, gref, mode)
+                if len(full) < min(forecast.MIN_FAC, max(sum(1 for f in visible if where[f][1] == rid), 1)):
+                    if g_app is not None:
+                        mism.append(f"{rname[rid]}, {code}: мало учреждений с полным набором дней, а панель считает {g_app}%")
                     continue
-                # the same percentage over the facilities that reported on all six days
-                full = [f for f, codes in per6.items() if len(codes.get(code, {})) == 6]
-                if len(full) < 2:
-                    continue
-                dsum = {(ref - timedelta(days=i)).isoformat(): sum(per6[f][code][(ref - timedelta(days=i)).isoformat()] for f in full) for i in range(6)}
-                last3 = [dsum[(ref - timedelta(days=i)).isoformat()] for i in range(3)]; prev3 = [dsum[(ref - timedelta(days=i)).isoformat()] for i in range(3, 6)]
+                dsum = {d: sum(per6[f][code][d] for f in full) for d in days}
+                last3, prev3 = [dsum[d] for d in days[:3]], [dsum[d] for d in days[3:]]
                 fa, fb = (sum(prev3), sum(last3)) if mode == "sum" else (sum(prev3) / 3, sum(last3) / 3)
                 like = None if fa == 0 else round(100 * (fb - fa) / fa, 1)
-                if like is not None and abs(like - g) >= 15:
-                    cover = [n_by_day.get((ref - timedelta(days=i)).isoformat(), 0) for i in range(5, -1, -1)]
-                    flat.append(f"{rname[rid]}, {code}: в предупреждении {g:+g}%, по учреждениям, сдавшим все 6 дней, {like:+g}% (сдавших по дням: {cover})")
-        say("WARN" if flat else "OK", "Рост в предупреждениях, посчитанный по учреждениям, сдававшим все 6 дней подряд, " + (f"отличается на 15+ п.п. в {len(flat)} случаях (рост/падение может быть из-за разного числа сдавших): {examples(flat, N + 3)}" if flat else "не отличается от показанного"))
+                if (like is None) != (g_app is None) or (like is not None and abs(like - g_app) > 0.11):
+                    mism.append(f"{rname[rid]}, {code}: панель {g_app}% / пересчёт {like}%")
+                plain, _, _ = forecast._growth(tot, code, gref, mode)           # the way it used to be counted: the plain totals of the days
+                if plain is not None and like is not None and abs(plain - like) >= 15:
+                    plain_wrong.append(f"{rname[rid]}, {code}: по общим итогам было бы {plain:+g}%, по учреждениям с полным набором дней {like:+g}%")
+        say("FAIL" if mism else "OK", "Проценты роста в предупреждениях = независимому пересчёту по учреждениям, сдавшим все 6 дней" + (f": {examples(mism, N)}" if mism else ""))
+        say("INFO", f"Простой подсчёт по общим итогам дней ошибся бы на 15+ п.п. в {len(plain_wrong)} случаях (ложные тревоги/пропущенные): {examples(plain_wrong, N)}" if plain_wrong else "Простой подсчёт по общим итогам дней и подсчёт по учреждениям с полным набором дней не расходятся")
         al = forecast.alerts(c, U, d2)
         lv = defaultdict(int)
         for x in al:
             lv[x["level"]] += 1
         say("INFO", f"Предупреждений сейчас: {len(al)} ({', '.join(f'{k}: {v}' for k, v in lv.items())})")
     except Exception as e:  # noqa: BLE001
-        say("ERROR", f"Раздел C не выполнен: {e!r}")
+        import traceback
+        say("ERROR", f"Раздел C не выполнен: {e!r} {traceback.format_exc().splitlines()[-3].strip()}")
 
     # ---------------- D. the forecast
     head("D. Прогноз")

@@ -68,7 +68,7 @@ def overview(c, user, ref: str | None = None, region_id=None, district_id=None, 
     occ = out["metrics"].get("beds_occupied")
     if tot and occ and occ.get("ok"):                                          # the bed load: the patients who are in hospital are a stock, so its own trend is the forecast
         lastd = max(tot)
-        flu = tot[lastd].get("beds_flu", 0)
+        flu = tot[lastd].get("beds_flu_occ", tot[lastd].get("beds_flu", 0))
         if flu and "beds_occupied" in tot[lastd]:
             days = [{"date": d["date"], "occupied": d["value"], "free": round(flu - d["value"], 1), "occupancy": round(100 * d["value"] / flu, 1), "deficit": round(max(d["value"] - flu, 0), 1)} for d in occ["days"][:7]]
             out["beds"] = {"current_date": lastd, "occupied": tot[lastd]["beds_occupied"], "beds_flu": flu, "days": days, "reliability": occ["reliability"], "reliability_text": occ["reliability_text"],
@@ -90,6 +90,30 @@ def _growth(tot: dict, code: str, ref_d: date, mode: str = "sum") -> tuple[float
     return (None if a == 0 else round(100 * (b - a) / a, 1)), round(a, 1), round(b, 1)
 
 
+MIN_FAC = 3     # fewer facilities with a full set of days than this: no percentage is claimed
+
+
+def last_complete_day(ref_d: date, st: dict) -> date:
+    """Today counts only after its deadline: before it the reports are still coming in, and the day looks like a fall (and the earlier days like a growth)."""
+    from . import reports
+    from .db import now_dt
+    return ref_d - timedelta(days=1) if ref_d == today() and now_dt() <= reports.deadline(st, ref_d) else ref_d
+
+
+def _growth_like(c, user, rid: int, code: str, ref_d: date, mode: str = "sum") -> tuple[float | None, float, float]:
+    """(growth %, previous, last) of the last 3 days against the previous 3 days, counted over the facilities that reported on ALL the six days (like for like): when the number of the
+    facilities that have reported changes from day to day, the plain total «grows» or «falls» although nothing has happened in the hospitals. None without enough facilities."""
+    days = [(ref_d - timedelta(days=i)).isoformat() for i in range(6)]
+    data = stats.load(c, user, days[-1], days[0], region_id=rid)["data"]
+    series = [[by[d][code] for d in days] for by in data.values() if all(d in by and code in by[d] for d in days)]
+    if len(series) < min(MIN_FAC, max(stats.facility_count(c, user, rid), 1)):
+        return None, 0, 0
+    sums = [sum(x[i] for x in series) for i in range(6)]
+    f = (lambda x: sum(x)) if mode == "sum" else (lambda x: sum(x) / len(x))
+    a, b = f(sums[3:]), f(sums[:3])
+    return (None if a == 0 else round(100 * (b - a) / a, 1)), round(a, 1), round(b, 1)
+
+
 def _uz_name(ru: str, uz: str) -> str:
     return lat(uz) if uz else ru
 
@@ -107,6 +131,7 @@ def alerts(c, user, ref: str | None = None, lang: str = "ru") -> list[dict]:
     def add(level, kind, scope, text, **kw):
         out.append({"level": level, "kind": kind, "scope": scope, "text": text, **kw})
 
+    gref = last_complete_day(ref_d, st)
     for rid, name in names.items():
         if not auth.sees_region(user, rid):
             continue
@@ -116,7 +141,7 @@ def alerts(c, user, ref: str | None = None, lang: str = "ru") -> list[dict]:
             continue
         for code, label, label_uz, key, mode, absmin in (("visits", "обращений", "murojaatlar", "growth_warn_pct", "sum", 0), ("severe", "тяжёлых пациентов", "og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 1),
                                                          ("extreme", "крайне тяжёлых пациентов", "o‘ta og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 2), ("visits_flu_inp", "госпитализаций", "yotqizilganlar", "hosp_growth_pct", "sum", 0)):
-            g, a, b = _growth(tot, code, ref_d, mode)
+            g, a, b = _growth_like(c, user, rid, code, gref, mode)
             if g is None or abs(b - a) < absmin:
                 continue
             crit = float(st["growth_crit_pct"])
