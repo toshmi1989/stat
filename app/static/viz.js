@@ -117,8 +117,16 @@ async function occWindow(row, d1, d2) {
   const li = (k, label) => has(k) ? `<div class="ow-li"><span>${label}</span><b>${nz(v[k])}</b></div>` : "";
   const card = (icon, title, total, totalLabel, body) => `<div class="ow-card"><h3>${icon} ${title}</h3><div class="ow-tot"><b>${nz(total)}</b><span>${totalLabel}</span></div>${body}</div>`;
   const sev = (k, label) => has(k) ? `<div class="ow-li"><span>${label}<small class="muted"> · ${T("беременные")} ${nz(v[k + "_pregnant"])} · ${T("дети")} ${nz(v[k + "_children"])}</small></span><b>${nz(v[k])}</b></div>` : "";
+  const cls = st === "critical" ? "critical" : st === "elevated" ? "elevated" : "normal";
+  const use = () => {                                     // the beds for flu split into the occupied by the patients, the free ones and the rest (nobody told yet)
+    if (!has("beds_flu") || !has("beds_occupied")) return "";
+    const tot = Math.max(v.beds_flu, occ + (v.beds_free || 0), 1), free = Math.max(Math.min(v.beds_free || 0, tot - occ), 0), rest = Math.max(tot - occ - free, 0), p = x => (100 * x / tot).toFixed(1) + "%";
+    return `<div class="ow-part"><div class="ow-pl"><span>${T("Занято больными гриппа и ОРВИ")}</span><b>${nz(occ)}</b></div>
+      <div class="ow-track ow-split" title="${esc(T("занято {a} · свободно {b} · остальные {c}", { a: occ, b: free, c: rest }))}"><i class="b-${cls}" style="left:0;width:${p(occ)}"></i><i class="b-free" style="left:${p(occ)};width:${p(free)}"></i></div>
+      <div class="ow-lg"><span><i class="b-${cls}"></i>${T("занято")} ${nz(occ)}</span><span><i class="b-free"></i>${T("свободно")} ${nz(free)}</span>${rest ? `<span><i class="b-rest"></i>${T("остальные")} ${nz(rest)}</span>` : ""}</div></div>`;
+  };
   const beds = card("🛏", T("Койки"), v.beds_total, T("всего коек"),
-    (has("beds_flu") ? bar(v.beds_flu, v.beds_total, T("для гриппа и ОРВИ")) : "") + li("beds_icu", T("из них реанимационные")) + li("beds_children", T("из них для детей")) + li("beds_vacant", T("свободно для гриппа и ОРВИ")));
+    (has("beds_flu") ? bar(v.beds_flu, v.beds_total, T("для гриппа и ОРВИ")) : "") + use() + li("beds_icu", T("из них реанимационные")) + li("beds_children", T("из них для детей")));
   const visits = card("🩺", T("Обращения"), v.visits, T("всего обращений"),
     (has("visits_flu") ? bar(v.visits_flu, v.visits, T("с гриппом и ОРВИ")) : "") + li("visits_flu_amb", T("амбулаторно")) + li("visits_flu_inp", T("госпитализированы")) + li("visits_inp_pregnant", T("из них беременные")) + li("visits_inp_children", T("из них дети")));
   const inp = card("🏥", T("В стационаре"), v.beds_occupied, T("больных гриппом и ОРВИ сейчас"),
@@ -138,10 +146,14 @@ async function occWindow(row, d1, d2) {
   modal(html(`<p class="muted">…</p>`), true); wire();
   try {                                                   // the facilities of the region with the same figures
     const r = await api("/api/regions-table?" + qs({ d1, d2, level: "rfac", parent_id: row.id }));
-    const items = r.rows.filter(x => x.values.beds_flu && x.values.occupancy != null).sort((a, b) => b.values.occupancy - a.values.occupancy), show = items.slice(0, 8);
-    const fac = show.length ? `<div class="ow-bars">${show.map(x => { const q = x.values.occupancy, c = q >= th.critical ? "critical" : q >= th.elevated ? "elevated" : "normal";
-      return `<div class="ow-row f"><span title="${esc(x.name)}">${esc(x.name)}</span><div class="ow-track"><i class="b-${c}" style="width:${w(q)}"></i></div><b>${num(q)}%</b><em>${nz(x.values.beds_occupied)} / ${nz(x.values.beds_flu)}</em></div>`; }).join("")}</div>
-      <p class="muted sm">${T("Показано {a} из {b} учреждений. Справа: больных в стационаре / койки для гриппа и ОРВИ.", { a: show.length, b: items.length })}</p>` : `<p class="muted sm">${T("Нет учреждений с койками для гриппа и ОРВИ")}</p>`;
+    const ok = x => x.values.beds_flu && x.values.occupancy != null;
+    const items = r.rows.filter(ok).sort((a, b) => b.values.occupancy - a.values.occupancy), rest = r.rows.filter(x => !ok(x)).sort((a, b) => a.name.localeCompare(b.name));
+    const why = x => !x.reported ? T("нет отчёта за период") : !x.values.beds_flu ? T("нет коек для гриппа и ОРВИ") : T("нет данных о больных");
+    const line = x => { const q = x.values.occupancy, c = q >= th.critical ? "critical" : q >= th.elevated ? "elevated" : "normal";
+      return `<div class="ow-row f"><span title="${esc(x.name)}">${esc(x.name)}</span><div class="ow-track"><i class="b-${c}" style="width:${w(q)}"></i></div><b>${num(q)}%</b><em>${nz(x.values.beds_occupied)} / ${nz(x.values.beds_flu)}</em></div>`; };
+    const none = x => `<div class="ow-row f none"><span title="${esc(x.name)}">${esc(x.name)}</span><em>${esc(why(x))}</em></div>`;
+    const fac = r.rows.length ? `<div class="ow-bars">${items.map(line).join("")}${rest.map(none).join("")}</div>
+      <p class="muted sm">${T("Все учреждения региона: {a}, из них с данными о загрузке: {b}. Справа: больных в стационаре / койки для гриппа и ОРВИ.", { a: r.rows.length, b: items.length })}</p>` : `<p class="muted sm">${T("В регионе нет учреждений")}</p>`;
     if (!$("#ow-x")) return;                                // closed while loading
     modal(html(fac), true); wire();
   } catch (e) { /* the window stays without the list */ }
