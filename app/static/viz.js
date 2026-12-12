@@ -56,7 +56,7 @@ function tileTip(r, th) {
   if (v.visits_flu != null) L.push(T("Обращений с гриппом и ОРВИ за период: {a}, из них госпитализировано: {b}", { a: nz(v.visits_flu), b: nz(v.visits_flu_inp) }));
   if (o != null) {
     L.push(T("Больных с гриппом и ОРВИ в стационаре: {a}", { a: nz(v.beds_occupied) }));
-    L.push(T("Загрузка = {a} ÷ {b} = {p}%", { a: nz(v.beds_occupied), b: nz(v.beds_flu), p: num(o) }));
+    L.push(T("Загрузка = {a} ÷ {b} = {p}%", { a: nz(v.beds_occupied), b: nz(v.beds_flu_occ ?? v.beds_flu), p: num(o) }));
     if (v.beds_free != null) L.push(T("Свободно коек для гриппа и ОРВИ: {a}", { a: nz(v.beds_free) }));
     if (o > 100) L.push(T("Больше 100%: в стационаре больных больше, чем коек, выделенных для гриппа и ОРВИ."));
   }
@@ -111,7 +111,7 @@ async function occWindow(row, d1, d2) {
   const th = ME.thresholds, v = row.values, o = v.occupancy, has = k => v[k] != null, nz = x => x == null ? "—" : num(x);
   const dm = s => s.split("-").reverse().join(".");
   const st = o == null ? "none" : o >= th.critical ? "critical" : o >= th.elevated ? "elevated" : "normal";
-  const flu = v.beds_flu || 0, occ = v.beds_occupied || 0, over = Math.max(occ - flu, 0);
+  const flu = (v.beds_flu_occ ?? v.beds_flu) || 0, occ = v.beds_occupied || 0, over = Math.max(occ - flu, 0);
   const share = (a, b) => b ? Math.round(1000 * a / b) / 10 : 0, w = x => clamp(x, 0, 100) + "%";
   const bar = (a, b, label) => `<div class="ow-part"><div class="ow-pl"><span>${label}</span><b>${nz(a)}</b></div><div class="ow-track"><i class="b-pri" style="width:${w(share(a, b))}"></i></div><div class="muted sm">${T("{p}% от общего числа", { p: num(share(a, b)) })}</div></div>`;
   const li = (k, label) => has(k) ? `<div class="ow-li"><span>${label}</span><b>${nz(v[k])}</b></div>` : "";

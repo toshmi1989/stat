@@ -180,7 +180,8 @@ def build(c, user, d1: str, d2: str, region_id=None, district_id=None, facility_
             if code not in ("occupancy", "reported") and v is not None:
                 total[code] = total.get(code, 0) + v
     if "beds_occupied" in total:
-        total["occupancy"] = round(100 * total["beds_occupied"] / total["beds_flu"], 1) if total.get("beds_flu") else None
+        flu = total.get("beds_flu_occ", total.get("beds_flu"))                      # the beds of the facilities that answered about the patients (see stats.derive)
+        total["occupancy"] = round(100 * total["beds_occupied"] / flu, 1) if flu else None
     else:
         total["occupancy"] = None
         total.pop("beds_free", None)
