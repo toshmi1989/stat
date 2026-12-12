@@ -187,7 +187,7 @@ async function loadViz(d1, d2, silent) {
     const pick = rid => { F.region_id = rid; F.district_id = F.facility_id = ""; dashboard(); };
     document.querySelectorAll("#rank .rk").forEach(el => el.onclick = () => pick(el.dataset.rid));
     document.querySelectorAll("#tiles .tile").forEach(el => el.onclick = () => { const row = r.rows.find(x => String(x.id) === el.dataset.rid); if (row) occWindow(row, d1, d2); });      // a tile opens the explanation of its figure; the ranking still filters the page
-    bindMap(r.rows, th, pick, silent);
+    bindMap(r.rows, th, rid => { const row = r.rows.find(x => String(x.id) === String(rid)); if (row) occWindow(row, d1, d2); }, silent);      // a region of the map opens the same window as a tile of the load
   } catch (e) { fail(e); }
 }
 // the button "remind those who have not reported": first shows who will get a message
