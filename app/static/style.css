@@ -342,3 +342,4 @@ details>summary{cursor:pointer}
 .dc-tab tr.fc td{background:color-mix(in srgb,var(--warn) 7%,transparent)}.dc-tab tr.first td:first-child{box-shadow:inset 3px 0 var(--pri)}
 .dc-note{margin-top:14px;font-size:13px}
 @media(max-width:900px){.dc-tiles{grid-template-columns:1fr}.dc-m{flex-basis:78vw}}
+.dc-need{list-style:none;margin:8px 0;padding:0;display:flex;gap:16px;flex-wrap:wrap}.dc-need li{display:flex;gap:6px;align-items:center}

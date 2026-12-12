@@ -94,7 +94,9 @@ function decadesCard(fc, xlsxHref) {
   const body = fc.ok ? `${decTiles(fc.rows)}<h3 class="dc-h">${T("1-я декада каждого месяца: факт и прогноз")}</h3>${decMonthCards(fc.first)}
       <div class="row dc-sw"><h3 class="dc-h" style="margin:0">${T("Все декады")}</h3><div class="seg" id="dc-k"><button data-k="visits_flu" class="on">${T("Обращения")}</button><button data-k="visits_flu_inp">${T("Госпитализации")}</button><button data-k="occupancy">${T("Загрузка, %")}</button></div></div>
       <div id="dc-chart">${decChart(fc.rows, "visits_flu")}</div>`
-    : `<div class="infobox note">${T("Для прогноза нужно хотя бы 3 декады с данными (не меньше 3 дней в каждой). Пока показаны только факты.")}</div>`;
+    : `<div class="infobox note"><b>${T("Прогноз пока не строится")}.</b> ${T("Нужно хотя бы 3 декады с данными (не меньше 3 дней в каждой) по каждому показателю.")}
+      <ul class="dc-need">${[["visits_flu", T("Обращения")], ["visits_flu_inp", T("Госпитализации")], ["occupancy", T("Загрузка")]].map(([k, l]) => { const n = (fc.fits && fc.fits[k] ? fc.fits[k].n : 0); return `<li><span class="dc-badge ${n >= 3 ? "fact" : "part"}">${n >= 3 ? "✓" : n + " / 3"}</span> ${l}</li>`; }).join("")}</ul>
+      <span class="muted sm">${T("Показатели новой анкеты (госпитализации, загрузка) копят историю с момента её введения; прогноз появится сам, когда накопится достаточно декад.")}</span></div>`;
   return `<div class="dc">${head}${body}<h3 class="dc-h">${T("Таблица по декадам")}</h3>${decTable(fc.rows)}
     <div class="infobox note dc-note"><b>${T("Как читать")}.</b> ${T("Обращения и госпитализации — суммы по дням декады по сданным отчётам; койки — на последний день декады; загрузка — среднее по дням.")} ${T("Прогноз — прямая линия по средним суткам прошлых декад (до 9 последних), приведённым к одинаковой доле сдавших учреждений и возвращённым к сегодняшнему охвату ({c}%). Число коек в прогнозе не меняется.", { c: num(fc.coverage_now) })}
     ${T("Это инструмент планирования, а не эпидемиологический вывод. Данных декад: {n}.", { n: acts.length })}</div></div>`;

@@ -170,7 +170,8 @@ def decades(c, user, ref: str | None = None, region_id=None, district_id=None, f
     occ_pts = [(r["index"], r["occupancy"]) for r in fit_rows if r["occupancy"] is not None]
     fits["occupancy"] = _trend(occ_pts, [s[0] for s in steps], 0.0, 150.0)
     base = next((r for r in reversed(rows) if r.get("beds_flu_occ")), rows[-1])
-    for i, (ix, a, b, kk) in enumerate(steps):
+    can = any(f["ok"] for f in fits.values())                     # nothing to forecast from: no rows of the forecast at all (empty rows with the beds only would only confuse)
+    for i, (ix, a, b, kk) in enumerate(steps if can else []):
         row = {"year": a.year, "month": a.month, "dec": kk, "start": a.isoformat(), "end": b.isoformat(), "len": (b - a).days + 1, "days": 0, "complete": False, "forecast": True, "index": ix,
                "coverage": None, "label": f"{a.day}–{b.day}.{a.month:02d}"}
         for code in flows:
