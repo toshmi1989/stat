@@ -71,9 +71,10 @@
   }
   function roll(el, to, ms = 800) {                                  // a number that counts up to its value
     if (!el) return;
-    if (calm || !isFinite(to)) { el.textContent = String(to); return; }
+    const put = x => { if (el.matches && el.matches("input,textarea")) el.value = String(x); else el.textContent = String(x); };   // an input keeps its text in value, not in textContent
+    if (calm || !isFinite(to)) { put(to); return; }
     const t0 = performance.now();
-    const tick = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3); el.textContent = String(Math.round(to * e)); if (k < 1) requestAnimationFrame(tick); };
+    const tick = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3); put(k < 1 ? Math.round(to * e) : to); if (k < 1) requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   }
   function confetti() {
@@ -264,7 +265,7 @@
     const auto = isAuto(q), off = forcedZero(q), v = V(q.code), pv = S.form.prev[q.code], hasPrev = isNum(pv) && !!S.form.prev_date, fixed = auto || off;
     const chips = fixed ? "" : `<div class="qc">${hasPrev ? `<button type="button" data-q="${pv}">${T("yday")}: ${pv}</button>` : ""}${hasPrev && pv === 0 ? "" : `<button type="button" data-q="0">${T("zeroQ")}</button>`}</div>`;
     return `<div class="field ${depth ? "sub" : ""} ${auto ? "auto" : ""} ${off ? "off" : ""} ${isNum(v) ? "filled" : "empty"}" id="f-${q.code}"><div class="fl"><label for="i-${q.code}">${esc(q.name)}</label><span class="tick">✓</span></div>
-      <div class="fi">${fixed ? "" : `<button type="button" class="stp" data-s="-1" data-c="${q.code}" tabindex="-1" aria-label="−1">−</button>`}<input id="i-${q.code}" data-c="${q.code}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" ${fixed ? "readonly" : ""} value="${isNum(v) ? v : ""}" placeholder="0">${fixed ? "" : `<button type="button" class="stp" data-s="1" data-c="${q.code}" tabindex="-1" aria-label="+1">+</button>`}</div>
+      <div class="fi">${fixed ? "" : `<button type="button" class="stp" data-s="-1" data-c="${q.code}" tabindex="-1" aria-label="−1">−</button>`}<input id="i-${q.code}" data-c="${q.code}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" ${fixed ? "readonly" : ""} value="${isNum(v) ? v : ""}" placeholder="${fixed ? "—" : "0"}">${fixed ? "" : `<button type="button" class="stp" data-s="1" data-c="${q.code}" tabindex="-1" aria-label="+1">+</button>`}</div>
       ${chips}<div class="delta" id="d-${q.code}"></div>${auto ? `<div class="hint">${T("auto")}</div>` : off ? `<div class="hint">${T("zero")}</div>` : q.hint ? `<div class="hint">${esc(q.hint)}</div>` : ""}</div>`;
   }
   // the questions of a screen: «of them» questions are indented under their parent; a block with its own «of them» questions (the severity of the patients) is a card of its own
@@ -338,7 +339,7 @@
     for (const q of S.steps[S.step].qs) {
       const el = $("i-" + q.code), box = $("f-" + q.code); if (!el || el === document.activeElement) continue;
       const v = V(q.code), off = forcedZero(q), nv = isNum(v) ? String(v) : "";
-      if (el.value !== nv) { if (isAuto(q)) roll(el, v, 450); else el.value = nv; }
+      if (el.value !== nv) { if (isAuto(q) && isNum(v)) roll(el, v, 450); else el.value = nv; }
       el.readOnly = isAuto(q) || off; box.classList.toggle("off", off);
       const h = box.querySelector(".hint");
       if (!isAuto(q)) { if (off) { if (h) h.textContent = T("zero"); else box.insertAdjacentHTML("beforeend", `<div class="hint">${T("zero")}</div>`); } else if (h) h.textContent = q.hint || ""; }
