@@ -126,8 +126,13 @@
     S.steps = order.map(g => ({ grp: g, qs: by[g] }));
   }
   const stepMissing = st => st.qs.filter(q => !isNum(V(q.code))).length;
+  // what counts at this moment: the answers of this screen and of the earlier ones (a draft or a figure of a later screen must not block the person who cannot correct it here)
+  const scoped = () => {
+    const codes = new Set(); S.steps.slice(0, S.screen === "summary" ? S.steps.length : S.step + 1).forEach(st => st.qs.forEach(q => codes.add(q.code)));
+    const o = {}; for (const [k, v] of Object.entries(S.values)) if (isNum(v) && codes.has(k)) o[k] = v; return o;
+  };
   const localErrors = () => {
-    const e = [], f = V("visits_flu"), a = V("visits_flu_amb");
+    const sv = scoped(), e = [], f = sv.visits_flu, a = sv.visits_flu_amb;
     if (isNum(f) && isNum(a) && a > f) e.push(T("ambOver", { a, f }));
     return e;
   };
@@ -138,8 +143,7 @@
   function scheduleValidate() {
     clearTimeout(vt);
     vt = setTimeout(async () => {
-      const seq = ++vseq, vals = {};
-      for (const [k, v] of Object.entries(S.values)) if (isNum(v)) vals[k] = v;
+      const seq = ++vseq, vals = scoped();
       const r = await api("validate", { facility_id: S.fid, date: S.date, values: vals });
       if (seq !== vseq || !r.ok) return;
       S.errors = r.data.errors || []; S.warnings = r.data.warnings || [];
@@ -252,7 +256,7 @@
     if (W) { try { W.enableClosingConfirmation(); } catch (e) { /* old client */ } }
     stepScreen(dir === "fade" ? "fade" : "fwd"); scheduleValidate();
   }
-  function goStep(i, dir) { S.step = i; if (i >= S.steps.length) summaryScreen(); else stepScreen(dir || "fwd"); }
+  function goStep(i, dir) { S.step = i; S.errors = []; S.warnings = []; if (i >= S.steps.length) summaryScreen(); else stepScreen(dir || "fwd"); scheduleValidate(); }
 
   // ---------- one field
   const depthOf = (q, codes) => { let d = 0, p = q.parent; while (p && codes.has(p)) { d++; p = (byCode(p) || {}).parent; } return d; };
@@ -421,7 +425,7 @@
 
   // ---------- the check before sending
   function summaryScreen() {
-    S.screen = "summary"; S.step = S.steps.length; backBtn(() => goStep(S.steps.length - 1, "back"));
+    S.screen = "summary"; S.step = S.steps.length - 1; backBtn(() => goStep(S.steps.length - 1, "back"));
     const f = V("visits_flu"), o = V("beds_occupied"), fl = V("beds_flu"), p = isNum(o) && isNum(fl) && fl > 0 ? Math.round(100 * o / fl) : null;
     const kp = [[has("visits_flu") && isNum(f) ? f : null, "kVisits", ""], [has("beds_occupied") && isNum(o) ? o : null, "kIn", ""], [p, "kLoad", "%"]].filter(k => k[0] != null);
     const sums = S.steps.map((st, i) => `<div class="sg g-${st.grp}" data-s="${i}"><div class="gh"><span>${ICON[st.grp]}</span>${T("grp_" + st.grp)}<span class="ed">✎ ${T("edit")}</span></div>

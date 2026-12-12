@@ -79,7 +79,15 @@ def main() -> int:
 
 # ---------------------------------------------------------------------------------------------------------------- the checks
 def run(args) -> None:
-    from app import exports, forecast, rules, stats
+    try:
+        from app import forecast, rules, stats
+    except ModuleNotFoundError as e:
+        print(f"Не хватает пакета «{e.name}»: запустите скрипт интерпретатором, в котором работает сервис (его виртуальное окружение или контейнер), а не системным python3.")
+        raise SystemExit(2)
+    try:
+        from app import exports
+    except ModuleNotFoundError:
+        exports = None                                       # no openpyxl in this interpreter: only the check of the export is skipped
     from app.db import connect
     c = connect()
     U = {"id": 1, "role": "super_admin", "regions": None}
@@ -259,6 +267,9 @@ def run(args) -> None:
         hd_bad = [r["date"] for r in hd if r["hosp"] is not None and r["hosp"] != (tot_days.get(r["date"]) or {}).get("visits_flu_inp")]
         say("FAIL" if hd_bad else "OK", "«Поступили и выписаны» = итогам дней" + (": " + examples(hd_bad, N) if hd_bad else ""))
         # the export
+        if exports is None:
+            say("INFO", "Проверка выгрузки пропущена: в этом интерпретаторе нет openpyxl")
+            raise StopIteration
         b = exports.build(c, U, d1, d2)
         k = stats.kpis(c, U, d1, d2)["totals"]
         ex_bad = [f"{code}: выгрузка {v} / панель {k.get(code)}" for code, v in b["total"].items() if code not in ("occupancy", "reported", "beds_free") and v is not None and abs((k.get(code) or 0) - v) > 1e-9]
@@ -267,6 +278,8 @@ def run(args) -> None:
         # reports of inactive facilities or of days outside the window do not leak into the totals
         leak = c.execute("SELECT COUNT(*) n FROM reports rep JOIN facilities f ON f.id=rep.facility_id WHERE f.active=0 AND rep.report_date BETWEEN ? AND ?", (d1, d2)).fetchone()["n"]
         say("INFO", f"Отчётов неактивных учреждений в окне (не входят в итоги): {leak}")
+    except StopIteration:
+        pass
     except Exception as e:  # noqa: BLE001
         import traceback
         say("ERROR", f"Раздел B не выполнен: {e!r} {traceback.format_exc().splitlines()[-3].strip()}")
