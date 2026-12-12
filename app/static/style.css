@@ -343,3 +343,4 @@ details>summary{cursor:pointer}
 .dc-note{margin-top:14px;font-size:13px}
 @media(max-width:900px){.dc-tiles{grid-template-columns:1fr}.dc-m{flex-basis:78vw}}
 .dc-need{list-style:none;margin:8px 0;padding:0;display:flex;gap:16px;flex-wrap:wrap}.dc-need li{display:flex;gap:6px;align-items:center}
+.grid2.ed{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}@media(max-width:900px){.grid2.ed{grid-template-columns:1fr}}

@@ -327,6 +327,43 @@ async function loadBeds(d1, d2, silent) {
 
 // ---------- the ambulance service: the second source, shown beside the hospitals and never added to them
 const emsPeriod = r => { const f = d => d.slice(8, 10) + "." + d.slice(5, 7); return r.d1 === r.d2 ? f(r.d1) : f(r.d1) + " – " + f(r.d2); };
+let EMS_M = ["ems_orvi"], EMS_R = [];                      // the choice of the figures and regions of the chart of the ambulance service (kept while the person stays)
+function emsDyn(r, Q, qn) {
+  const mEl = $("#ed-m"), rEl = $("#ed-r"); if (!mEl || !rEl) return;
+  const short = n => LANG === "uz" ? uzShort(n) : n.replace("Республика ", "").replace(" область", "").replace("город ", "г. ");
+  const codes = [...r.questions.map(q => q.code), "ems_share"], label = m => m === "ems_share" ? T("Доля ОРВИ, %") : qn(Q[m] || {}, true);
+  EMS_M = EMS_M.filter(m => codes.includes(m)); if (!EMS_M.length) EMS_M = ["ems_orvi"];
+  const chips = () => {
+    mEl.innerHTML = codes.map(m => `<button class="chip ${EMS_M.includes(m) ? "on" : ""}" data-m="${m}">${esc(label(m))}</button>`).join("");
+    rEl.innerHTML = `<button class="chip ${EMS_R.length ? "" : "on"}" data-r="">${T("Вся территория")}</button>` + META.regions.map(x => `<button class="chip ${EMS_R.includes(String(x.id)) ? "on" : ""}" data-r="${x.id}">${esc(short(x.name_ru))}</button>`).join("");
+    mEl.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
+      const m = b.dataset.m;
+      if (EMS_R.length >= 2) EMS_M = [m];                      // regions are compared on one figure at a time
+      else EMS_M = EMS_M.includes(m) ? EMS_M.filter(x => x !== m) : [...EMS_M, m];
+      if (!EMS_M.length) EMS_M = ["ems_orvi"]; chips(); draw();
+    });
+    rEl.querySelectorAll("[data-r]").forEach(b => b.onclick = () => {
+      const x = b.dataset.r;
+      if (!x) EMS_R = [];
+      else if (EMS_R.includes(x)) EMS_R = EMS_R.filter(y => y !== x);
+      else if (EMS_R.length >= 5) return toast(T("Сравнивать можно до 5 регионов"));
+      else EMS_R = [...EMS_R, x];
+      if (EMS_R.length >= 2 && EMS_M.length > 1) EMS_M = [EMS_M[0]];
+      chips(); draw();
+    });
+  };
+  const draw = async () => {
+    const end = r.due_date && r.d2 > r.due_date ? r.due_date : r.d2;      // the summary is for yesterday: the days after it are empty, they would only leave a blank tail
+    const a = end === r.d1 ? addDays(end, -13) : r.d1;
+    try {
+      const x = await api("/api/ems/dynamics?" + qs({ d1: a, d2: end, metrics: EMS_M.join(","), regions: EMS_R.join(","), region_id: F.region_id }));
+      if (!$("#ed")) return;
+      $("#ed").innerHTML = (EMS_R.length >= 2 ? `<p class="muted sm">${T("Сравнение по показателю «{m}»", { m: label(EMS_M[0]) })}</p>` : "") +
+        lineChart(x.dates, x.series.map(s => { const sn = s.region_id ? rname(s.name) : T(s.name); return { name: EMS_R.length >= 2 ? sn : EMS_R.length === 1 && EMS_M.length > 1 ? sn + " — " + label(s.metric) : EMS_M.length > 1 ? label(s.metric) : sn, points: s.points }; }));
+    } catch (e) { fail(e); }
+  };
+  chips(); draw();
+}
 async function emsView() {
   const nav = NAVID;
   const fb = await filterBar(emsView);
@@ -349,16 +386,16 @@ async function emsView() {
   const sumHosp = r.rows.reduce((a, x) => a + (x.hospital.hosp_flu || 0), 0);
   const total = `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${r.sent_due}/${r.regions}</td><td class="n">${r.reported}/${r.regions}</td>` + ["ems_calls", "ems_orvi"].map(c => `<td class="n">${num(t[c])}</td>`).join("") +
     `<td class="n">${share == null ? "—" : `<span class="pill ${tone(share)}">${num(share)}%</span>`}</td>` + ["ems_orvi_children", "ems_orvi_pregnant", "ems_hosp", "ems_hosp_children", "ems_hosp_pregnant"].map(c => `<td class="n">${num(t[c])}</td>`).join("") + `<td class="n">${num(sumHosp)}</td></tr>`;
-  const labels = r.series.map(x => x.date.slice(5)), pts = c => r.series.map(x => x.n ? (x.values[c] || 0) : null);
   H($("#ems"), false).innerHTML = `<div class="hero"><div style="flex:1 1 380px;min-width:0"><h1>${T("Скорая помощь")} <small class="muted">${emsPeriod(r)}</small></h1><div class="sub">${T("Сводка собирается за вчерашний день: один человек отправляет её по всем регионам в боте (вручную или файлом Excel). Эти числа не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.")} <a href="/api/ems/template.xlsx">📥 ${T("Шаблон Excel")}</a></div></div><div class="acts"><a class="btn pri" id="ems-x" style="text-decoration:none" href="/api/ems/export.xlsx?${qs({ d1, d2, region_id: F.region_id })}">📊 ${T("Выгрузить в Excel")}</a><a class="btn" id="ems-r" style="text-decoration:none" href="/api/ems/reports.xlsx?${qs({ d1: r.d1, d2: r.d2, region_id: F.region_id })}" title="${esc(T("Каждый день, за который отправлена сводка, — на отдельном листе"))}">📥 ${T("Скачать отчёты")}</a></div></div>
     ${r.shifted ? `<p class="muted sm">${T("Данные скорой помощи собираются за вчерашний день, поэтому показан этот день.")}</p>` : ""}
     ${g.pct != null ? (g.pct >= 10 ? `<div class="alert ${g.pct >= 60 ? "critical" : "warning"}">` : `<p class="muted sm">`) + T("Вызовы по ОРВИ и температуре за последние 3 дня: {a} в день против {b} в предыдущие 3 дня ({p}%)", { a: num(g.last), b: num(g.previous), p: (g.pct > 0 ? "+" : "") + g.pct }) + (g.pct >= 10 ? "</div>" : "</p>") : ""}
     <div class="kpis">${tiles.map(([ic, v, l, tn], i) => `<div class="kpi tilt" data-t="${tn}" style="--i:${i}"><div class="ic">${ic}</div><div class="v">${typeof v === "number" || v == null ? num(v) : v}</div><div class="l">${esc(l)}</div></div>`).join("")}</div>
-    <div class="grid2"><div class="card"><h3>${T("Динамика вызовов")}</h3>${lineChart(labels, [{ name: qn(Q.ems_orvi || {}, true), points: pts("ems_orvi") }, { name: qn(Q.ems_hosp || {}, true), points: pts("ems_hosp"), dashed: true }])}</div>
+    <div class="grid2 ed"><div class="card"><h3>${T("Динамика вызовов")}</h3><div class="lbl">${T("Показатель")}</div><div class="chips" id="ed-m"></div><div class="lbl">${T("Сравнить регионы")} <span class="muted">${T("(до 5)")}</span></div><div class="chips" id="ed-r"></div><div id="ed"></div></div>
       <div class="card"><h3>${T("Отчётность скорой помощи")}</h3><p class="muted sm">${T("Сводка за {d}: сдали {a} из {b} регионов. За период хотя бы один отчёт: {c}.", { d: dueS, a: r.sent_due, b: r.regions, c: r.reported })}</p>
         <div class="cbar" style="margin:10px 0"><i class="${r.sent_due === r.regions ? "normal" : r.sent_due >= r.regions / 2 ? "elevated" : "critical"}" style="width:${pct(r.sent_due, r.regions) || 0}%"></i></div>
         <p class="muted sm">${T("Не сдали за {d}: {n}", { d: dueS, n: r.rows.filter(x => !x.sent_due).map(x => rname(x.name)).join(", ") || "—" })}</p></div></div>
     <div class="card"><h2>${T("По регионам")}</h2><div class="scroll-x"><table class="sumtab emstab"><tr>${heads.map((h, i) => `<th class="${i > 1 ? "n" : ""}">${esc(h)}</th>`).join("")}</tr>${rows.map(line).join("")}${total}</table></div></div>`;
+  emsDyn(r, Q, qn);
 }
 // ---------- forecast
 async function forecastView() {

@@ -176,6 +176,40 @@ def daily(c, user, d1: str, d2: str, region_id=None) -> dict:
     return out
 
 
+def dynamics(c, user, d1: str, d2: str, metrics: list[str], region_ids: list[int] | None = None, region_id=None) -> dict:
+    """Daily series of the chosen figures of the ambulance service: of all the visible regions (or the one chosen on the page), or one line per chosen region (comparison).
+    «ems_share» is the share of the ARVI calls in all the calls, %. A day on which nobody sent anything is a gap, not a zero."""
+    from . import stats
+    dates = stats.daterange(d1, d2)[-400:]
+    codes = {q["code"] for q in questions(c)}
+    metrics = [m for m in metrics if m in codes or m == "ems_share"] or ["ems_orvi"]
+    out = {"dates": dates, "series": []}
+    if not dates:
+        return out
+    vis = {r["id"]: r for r in _regions(c, user)}
+    scopes = [i for i in (region_ids or []) if i in vis] or [None]
+    for rid in scopes:
+        data = daily(c, user, dates[0], dates[-1], rid if rid else region_id)
+        per_day: dict = {}
+        for days in data.values():
+            for d, v in days.items():
+                t = per_day.setdefault(d, {})
+                for k, x in v.items():
+                    t[k] = t.get(k, 0) + x
+        for m in metrics:
+            pts = []
+            for d in dates:
+                t = per_day.get(d)
+                if t is None:
+                    pts.append(None)
+                elif m == "ems_share":
+                    pts.append(round(100 * t.get("ems_orvi", 0) / t["ems_calls"], 1) if t.get("ems_calls") else None)
+                else:
+                    pts.append(t.get(m))
+            out["series"].append({"key": f"{m}:{rid or 'all'}", "metric": m, "region_id": rid, "name": vis[rid]["name_ru"] if rid else "Все выбранные", "points": pts})
+    return out
+
+
 def _growth(series: dict, code: str, ref: date) -> tuple:
     """(growth %, the previous 3 days, the last 3 days) of the calls; None without enough days with reports."""
     def win(a, b):
