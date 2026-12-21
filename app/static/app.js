@@ -267,7 +267,10 @@ async function loadHD(silent) {
     H($("#hd"), silent).innerHTML = `<p class="muted sm hd-p">${T("Период")}: <b>${dm(a)} — ${dm(d2)}</b> · ${T("дней с отчётами: {n} из {m}", { n: have.length, m: r.rows.length })}</p>
       <div class="hd-sum">${stat(T("Госпитализации за период"), num(sum("hosp")))}${stat(T("Выписано за период (все больные)"), num(sum("disch")))}${stat(T("В стационаре на конец периода"), lastOcc ? num(lastOcc.occupied) : "—")}</div>
       <p class="muted sm hd-p">${T("Госпитализации — только больные гриппом и ОРВИ, выписанные — все больные стационара: эти числа нельзя вычитать одно из другого.")}</p>` +
-      barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации: грипп и ОРВИ"), values: r.rows.map(x => x.hosp) }, { name: T("Выписано (все больные)"), values: r.rows.map(x => x.disch) }]) +
+      `<h4 class="hd-h">${T("Больные гриппом и ОРВИ в стационаре и коек для них")}</h4>` +
+      lineChart(r.rows.map(x => x.date), [{ name: T("В стационаре"), points: r.rows.map(x => x.occupied) }, { name: T("Коек для гриппа и ОРВИ"), points: r.rows.map(x => x.beds), dashed: true, color: "#e08a00" }]) +
+      `<h4 class="hd-h">${T("Госпитализированы за день (грипп и ОРВИ)")}</h4>` +
+      barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации: грипп и ОРВИ"), values: r.rows.map(x => x.hosp) }]) +
       `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Госп.")}</th><th class="n">${T("Выписано (все)")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Изм.")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.hosp)}</td><td class="n">${num(x.disch)}</td><td class="n">${num(x.occupied)}</td><td class="n">${x.occ_change == null ? "—" : (x.occ_change > 0 ? "+" : "") + x.occ_change}</td></tr>`).join("")}</table></div>`;
   } catch (e) { fail(e); }
 }

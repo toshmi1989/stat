@@ -221,10 +221,11 @@ def hosp_disch(c, user, d1: str, d2: str, region_id=None, district_id=None, faci
     for d in dates:
         t = tot.get(d)
         if not t:
-            rows.append({"date": d, "hosp": None, "disch": None, "diff": None, "occupied": None, "occ_change": None, "occupancy": None})
+            rows.append({"date": d, "hosp": None, "disch": None, "diff": None, "occupied": None, "occ_change": None, "occupancy": None, "beds": None})
             continue
         occ = t.get("beds_occupied")
         rows.append({"date": d, "hosp": t.get("visits_flu_inp"), "disch": t.get("disch"), "diff": (t.get("visits_flu_inp", 0) - t.get("disch", 0)), "occupied": occ,
-                     "occ_change": None if prev_occ is None or occ is None else occ - prev_occ, "occupancy": t.get("occupancy")})
+                     "occ_change": None if prev_occ is None or occ is None else occ - prev_occ, "occupancy": t.get("occupancy"),
+                     "beds": t.get("beds_flu_occ", t.get("beds_flu")) if occ is not None else None})       # the beds for flu of the facilities that told the occupied ones: the line the patients are compared with
         prev_occ = occ if occ is not None else prev_occ
     return {"rows": rows}
