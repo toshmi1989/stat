@@ -340,3 +340,22 @@ def test_decades_without_enough_history_say_not_enough_data(client):
     ws = openpyxl.load_workbook(io.BytesIO(x.content))["Прогноз"]
     cells = [c for row in ws.iter_rows(values_only=True) for c in row if c is not None]
     assert "Не хватает данных для прогноза" in cells and len(ws._charts) == 0
+
+
+def test_flu_balance_is_counted_like_for_like(client):
+    """left = patients yesterday + admitted today - patients today, over the facilities that told the patients on both days; a facility that came only today does not make a «growth»."""
+    from app import stats
+    from app.db import connect
+    a, b, late = make_facility(1, fac="А"), make_facility(1, fac="Б"), make_facility(1, fac="Поздний")
+    base = dict(visits=100, visits_flu_amb=5, beds_flu=60, beds_total=120, beds_vacant=10, extreme=0, severe=0, moderate=0, severe_children=0, moderate_children=0, moderate_pregnant=0, visits_inp_pregnant=0, visits_inp_children=0)
+    rep = lambda f, d, inp, occ: put_report(f, d, visits_flu=inp + 5, visits_flu_inp=inp, beds_occupied=occ, **base)
+    rep(a, "2026-03-01", 2, 10)
+    rep(b, "2026-03-01", 2, 20)
+    rep(a, "2026-03-02", 5, 12)      # 10 + 5 - 12 = 3 left
+    rep(b, "2026-03-02", 4, 18)      # 20 + 4 - 18 = 6 left
+    rep(late, "2026-03-02", 7, 30)   # nothing the day before: not in the balance
+    rows = {r["date"]: r for r in stats.hosp_disch(connect(), {"id": 1, "role": "super_admin", "regions": None}, "2026-03-01", "2026-03-02")["rows"]}
+    d2 = rows["2026-03-02"]
+    assert (d2["adm"], d2["left"], d2["balance"], d2["n_like"]) == (9, 9, 0, 2)
+    assert d2["hosp"] == 16 and d2["occupied"] == 60                              # the plain totals still count everybody
+    assert rows["2026-03-01"]["adm"] is None and rows["2026-03-01"]["n_like"] == 0  # the first day has no day before it
