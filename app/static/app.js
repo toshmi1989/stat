@@ -149,6 +149,7 @@ async function dashboard(silent) {
   let dash;
   try { dash = await api("/api/dashboard?" + (F.preset === "day" ? qs({ date: d1, region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id }) : scopeQ())); } catch (e) { return fail(e); }
   if (nav !== NAVID || !$("#dash")) return;                          // moved to another page while the data was coming
+  DASH_END = dash.used_date;
   const k = dash.kpis, th = ME.thresholds, t = k.totals;
   NO_OCC = t.occupancy == null && t.beds_occupied == null;                 // no data about the occupied beds: the cards about the occupancy are not drawn
   const occState = t.occupancy == null ? "" : t.occupancy >= th.critical ? "critical" : t.occupancy >= th.elevated ? "warning" : "";
@@ -168,7 +169,7 @@ async function dashboard(silent) {
     ${NO_OCC ? dynCard : `<div class="grid2 dn">${dynCard}<div class="card"><h2>${T("Нагрузка по регионам")} ${infoBtn("ib-tiles")}</h2><div class="infobox" id="ib-tiles" hidden>${occRule(t)}</div><p class="muted sm" style="margin:0 0 8px">${T("% — больные в стационаре от коек, выделенных для гриппа и ОРВИ. Нажмите на плитку — подробный расчёт.")}</p><div id="tiles" data-keep>…</div><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div></div></div>`}
     <div class="card"><div class="row"><h2>${T("Регионы")}</h2><div class="seg" id="rt-v"><button data-v="data" class="${RT_VIEW === "data" ? "on" : ""}">${T("Показатели")}</button><button data-v="sum" class="${RT_VIEW === "sum" ? "on" : ""}">${T("Сводка")}</button><button data-v="ems" class="${RT_VIEW === "ems" ? "on" : ""}">🚑 ${T("Скорая")}</button></div><input id="rt-q" placeholder="${T("Поиск")}" class="right"></div><div class="scroll-x" id="rt" data-keep></div></div>
     <div class="grid2">${rankCard}
-    <div class="card"><h3>${T("Госпитализации и выписки")}</h3><div id="hd" data-keep></div></div></div>
+    <div class="card"><h3>${T("Госпитализации и выписки")}</h3><div id="hd-c" data-keep></div><div id="hd" data-keep></div></div></div>
     ${NO_OCC ? "" : `<div class="card"><h3>${T("Баланс коек")}</h3><div class="scroll-x" id="beds" data-keep></div></div>`}`;
   if (!silent) countUp($("#dash"));
   tilt($("#dash"));
@@ -237,12 +238,34 @@ function loadDyn(silent) {
   if (!(silent && mEl.firstChild)) drawChips();               // the choice of figures and regions is the person's, a refresh keeps it
   draw(silent);
 }
+let HD = { mode: "dash", d1: "", d2: "" };                  // the period of the card «hospitalised and discharged»: as on the dashboard, the last 7/14/30 days, or its own dates
+let DASH_END = "";                                         // the day the cards of the dashboard show (the latest day with reports when the chosen one is empty)
+function hdRange() {
+  const [d1, d2] = periodOf(), end = F.preset === "day" ? (DASH_END || d2) : d2;
+  if (HD.mode === "custom" && HD.d1 && HD.d2) return HD.d1 <= HD.d2 ? [HD.d1, HD.d2] : [HD.d2, HD.d1];
+  if (typeof HD.mode === "number") return [addDays(end, 1 - HD.mode), end];
+  return F.preset === "day" ? [addDays(end, -13), end] : [d1, d2];
+}
 async function loadHD(silent) {
-  const [d1, d2] = periodOf(); const a = d2 === d1 ? addDays(d1, -13) : d1;
+  const cEl = $("#hd-c"); if (!cEl) return;
+  const drawCtl = () => {
+    const [a, b] = hdRange();
+    cEl.innerHTML = `<div class="chips hd-ch"><button class="chip ${HD.mode === "dash" ? "on" : ""}" data-m="dash">${T("Как на панели")}</button>${[7, 14, 30].map(n => `<button class="chip ${HD.mode === n ? "on" : ""}" data-m="${n}">${T("{n} дн.", { n })}</button>`).join("")}
+      <span class="hd-dt"><input type="date" id="hd-d1" value="${a}"><span>—</span><input type="date" id="hd-d2" value="${b}"></span></div>`;
+    cEl.querySelectorAll("[data-m]").forEach(x => x.onclick = () => { HD.mode = x.dataset.m === "dash" ? "dash" : +x.dataset.m; drawCtl(); loadHD(false); });
+    const dd = () => { HD = { mode: "custom", d1: $("#hd-d1").value, d2: $("#hd-d2").value }; if (HD.d1 && HD.d2) { drawCtl(); loadHD(false); } };
+    $("#hd-d1").onchange = dd; $("#hd-d2").onchange = dd;
+  };
+  if (!(silent && cEl.firstChild)) drawCtl();
+  const [a, d2] = hdRange();
   try {
     const r = await api("/api/hosp-disch?" + qs({ d1: a, d2, region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id }));
     if (!$("#hd")) return;
-    H($("#hd"), silent).innerHTML = barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации"), values: r.rows.map(x => x.hosp) }, { name: T("Выписки"), values: r.rows.map(x => x.disch) }]) +
+    const have = r.rows.filter(x => x.hosp != null || x.disch != null), sum = k => have.reduce((t, x) => t + (x[k] || 0), 0), dm = d => d.split("-").reverse().join(".");
+    const stat = (l, v, cls) => `<div class="hd-s"><span>${l}</span><b class="${cls || ""}">${v}</b></div>`;
+    H($("#hd"), silent).innerHTML = `<p class="muted sm hd-p">${T("Период")}: <b>${dm(a)} — ${dm(d2)}</b> · ${T("дней с отчётами: {n} из {m}", { n: have.length, m: r.rows.length })}</p>
+      <div class="hd-sum">${stat(T("Госпитализации за период"), num(sum("hosp")))}${stat(T("Выписки за период"), num(sum("disch")))}${stat(T("Разница"), (sum("hosp") - sum("disch") > 0 ? "+" : "") + num(sum("hosp") - sum("disch")), sum("hosp") - sum("disch") > 0 ? "bad" : "ok")}</div>` +
+      barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации"), values: r.rows.map(x => x.hosp) }, { name: T("Выписки"), values: r.rows.map(x => x.disch) }]) +
       `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Госп.")}</th><th class="n">${T("Выписки")}</th><th class="n">${T("Разница")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Изм.")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.hosp)}</td><td class="n">${num(x.disch)}</td><td class="n">${num(x.diff)}</td><td class="n">${num(x.occupied)}</td><td class="n">${x.occ_change == null ? "—" : (x.occ_change > 0 ? "+" : "") + x.occ_change}</td></tr>`).join("")}</table></div>`;
   } catch (e) { fail(e); }
 }

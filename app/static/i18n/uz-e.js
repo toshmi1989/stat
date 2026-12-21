@@ -11,6 +11,8 @@ Object.assign(window.UZ, {
   "Прогноз — прямая линия по последним 14 дням, приведённым к одинаковой доле сдавших учреждений и возвращённым к сегодняшнему охвату ({c}%), продолженная на дни следующих декад. Декада, которая идёт сейчас, — это факт за прошедшие дни плюс прогноз остальных. Число коек в прогнозе не меняется. Показатель, по которому меньше 5 дней данных, не прогнозируется.": "Prognoz — oxirgi 14 kun bo‘yicha to‘g‘ri chiziq; kunlar hisobot topshirgan muassasalarning bir xil ulushiga keltirilib, bugungi qamrovga ({c}%) qaytariladi va keyingi dekadalar kunlariga davom ettiriladi. Hozir davom etayotgan dekada — o‘tgan kunlar fakti va qolgan kunlar prognozi. Prognozda o‘rinlar soni o‘zgarmaydi. Ma’lumoti 5 kundan kam ko‘rsatkich prognoz qilinmaydi.",
   "Это инструмент планирования, а не эпидемиологический вывод.": "Bu rejalashtirish vositasi, epidemiologik xulosa emas.",
   "Все декады": "Barcha dekadalar", "Таблица по декадам": "Dekadalar jadvali",
+  "Как на панели": "Panel davri bo‘yicha", "{n} дн.": "{n} kun", "дней с отчётами: {n} из {m}": "hisobotli kunlar: {n} / {m}",
+  "Госпитализации за период": "Davr uchun yotqizilganlar", "Выписки за период": "Davr uchun chiqarilganlar",
   "Скачать в Excel": "Excel’ga yuklab olish",
   "Обращения: грипп и ОРВИ": "Murojaatlar: gripp va ORVI", "Госпитализации: грипп и ОРВИ": "Yotqizilganlar: gripp va ORVI", "Загрузка коек": "O‘rinlar bandligi",
   "к последней полной декаде, в среднем за день": "oxirgi to‘liq dekadaga nisbatan, kuniga o‘rtacha",
