@@ -16,6 +16,7 @@ Object.assign(window.UZ, {
   "Выписано за период (все больные)": "Davr uchun chiqarilganlar (barcha bemorlar)", "В стационаре на конец периода": "Davr oxirida statsionarda",
   "Госпитализации — только больные гриппом и ОРВИ, выписанные — все больные стационара: эти числа нельзя вычитать одно из другого.": "Yotqizilganlar — faqat gripp va ORVI bemorlari, chiqarilganlar — statsionarning barcha bemorlari: bu sonlarni bir-biridan ayirib bo‘lmaydi.",
   "Выписано (все больные)": "Chiqarilgan (barcha bemorlar)", "Выписано (все)": "Chiqarilgan (barchasi)",
+  "Больные гриппом и ОРВИ в стационаре и коек для них": "Statsionardagi gripp va ORVI bemorlari va ular uchun o‘rinlar", "Госпитализированы за день (грипп и ОРВИ)": "Kun davomida yotqizilganlar (gripp va ORVI)",
   "Скачать в Excel": "Excel’ga yuklab olish",
   "Обращения: грипп и ОРВИ": "Murojaatlar: gripp va ORVI", "Госпитализации: грипп и ОРВИ": "Yotqizilganlar: gripp va ORVI", "Загрузка коек": "O‘rinlar bandligi",
   "к последней полной декаде, в среднем за день": "oxirgi to‘liq dekadaga nisbatan, kuniga o‘rtacha",
