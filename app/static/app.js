@@ -261,17 +261,14 @@ async function loadHD(silent) {
   try {
     const r = await api("/api/hosp-disch?" + qs({ d1: a, d2, region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id }));
     if (!$("#hd")) return;
-    const have = r.rows.filter(x => x.hosp != null || x.disch != null), sum = k => have.reduce((t, x) => t + (x[k] || 0), 0), dm = d => d.split("-").reverse().join(".");
-    const stat = (l, v) => `<div class="hd-s"><span>${l}</span><b>${v}</b></div>`;
-    const lastOcc = [...r.rows].reverse().find(x => x.occupied != null);
-    H($("#hd"), silent).innerHTML = `<p class="muted sm hd-p">${T("Период")}: <b>${dm(a)} — ${dm(d2)}</b> · ${T("дней с отчётами: {n} из {m}", { n: have.length, m: r.rows.length })}</p>
-      <div class="hd-sum">${stat(T("Госпитализации за период"), num(sum("hosp")))}${stat(T("Выписано за период (все больные)"), num(sum("disch")))}${stat(T("В стационаре на конец периода"), lastOcc ? num(lastOcc.occupied) : "—")}</div>
-      <p class="muted sm hd-p">${T("Госпитализации — только больные гриппом и ОРВИ, выписанные — все больные стационара: эти числа нельзя вычитать одно из другого.")}</p>` +
-      `<h4 class="hd-h">${T("Больные гриппом и ОРВИ в стационаре и коек для них")}</h4>` +
-      lineChart(r.rows.map(x => x.date), [{ name: T("В стационаре"), points: r.rows.map(x => x.occupied) }, { name: T("Коек для гриппа и ОРВИ"), points: r.rows.map(x => x.beds), dashed: true, color: "#e08a00" }]) +
-      `<h4 class="hd-h">${T("Госпитализированы за день (грипп и ОРВИ)")}</h4>` +
-      barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации: грипп и ОРВИ"), values: r.rows.map(x => x.hosp) }]) +
-      `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Госп.")}</th><th class="n">${T("Выписано (все)")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Изм.")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.hosp)}</td><td class="n">${num(x.disch)}</td><td class="n">${num(x.occupied)}</td><td class="n">${x.occ_change == null ? "—" : (x.occ_change > 0 ? "+" : "") + x.occ_change}</td></tr>`).join("")}</table></div>`;
+    const have = r.rows.filter(x => x.adm != null), sum = k => have.reduce((t, x) => t + (x[k] || 0), 0), dm = d => d.split("-").reverse().join(".");
+    const stat = (l, v, cls) => `<div class="hd-s"><span>${l}</span><b class="${cls || ""}">${v}</b></div>`, sg = v => (v > 0 ? "+" : "") + num(v), bal = sum("adm") - sum("left");
+    const odd = x => x.left != null && x.left < 0;
+    H($("#hd"), silent).innerHTML = `<p class="muted sm hd-p">${T("Период")}: <b>${dm(a)} — ${dm(d2)}</b> · ${T("дней с расчётом: {n} из {m}", { n: have.length, m: r.rows.length })}</p>
+      <div class="hd-sum">${stat(T("Поступили за период"), num(sum("adm")))}${stat(T("Выбыли за период"), num(sum("left")))}${stat(T("Баланс за период"), sg(bal), bal > 0 ? "bad" : "ok")}</div>
+      <p class="muted sm hd-p">${T("Только больные гриппом и ОРВИ. Выбыли = лежало вчера + поступило − лежит сегодня: выписанные, переведённые и умершие вместе. Считается по учреждениям, сдавшим отчёт и вчера, и сегодня. Баланс выше нуля — больных в стационаре прибавляется.")}</p>` +
+      barChart(r.rows.map(x => x.date), [{ name: T("Поступили (грипп и ОРВИ)"), values: r.rows.map(x => x.adm) }, { name: T("Выбыли (расчёт)"), values: r.rows.map(x => x.left == null ? null : Math.max(x.left, 0)) }]) +
+      `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Поступили")}</th><th class="n">${T("Выбыли")}</th><th class="n">${T("Баланс")}</th><th class="n">${T("В стационаре")}</th><th class="n" title="${esc(T("Все выписанные больные, не только с гриппом"))}">${T("Выписано (все)")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.adm)}</td><td class="n" ${odd(x) ? `title="${esc(T("Лежащих стало больше, чем поступило: проверьте отчёты"))}"` : ""}>${odd(x) ? "⚠ " : ""}${num(x.left)}</td><td class="n">${x.balance == null ? "—" : sg(x.balance)}</td><td class="n">${num(x.occupied)}</td><td class="n">${num(x.disch)}</td></tr>`).join("")}</table></div>`;
   } catch (e) { fail(e); }
 }
 async function loadTable(d1, d2, silent) {

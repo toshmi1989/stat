@@ -215,17 +215,34 @@ def bed_balance(c, user, d1: str, d2: str, level: str = "region", parent_id=None
 
 
 def hosp_disch(c, user, d1: str, d2: str, region_id=None, district_id=None, facility_id=None) -> dict:
+    """The days of the period: the flu hospitalised, all the discharged, the patients with flu in the hospital and the balance of the flu patients.
+    The balance is counted facility by facility, over the facilities that told the patients in the hospital on the day and the day before (like for like: the growth of the number of the reporting facilities
+    is not a growth of the patients): admitted = the flu hospitalised of the day, left = (patients the day before) + admitted - (patients on the day) — the discharged, the transferred and the dead together."""
     dates = daterange(d1, d2)
     tot = daily_totals(c, user, d1, d2, region_id, district_id, facility_id)
+    prev_day = (date.fromisoformat(d1) - timedelta(days=1)).isoformat()
+    data = load(c, user, prev_day, d2, region_id, district_id, facility_id)["data"]
     rows, prev_occ = [], None
     for d in dates:
         t = tot.get(d)
         if not t:
-            rows.append({"date": d, "hosp": None, "disch": None, "diff": None, "occupied": None, "occ_change": None, "occupancy": None, "beds": None})
+            rows.append({"date": d, "hosp": None, "disch": None, "diff": None, "occupied": None, "occ_change": None, "occupancy": None, "beds": None, "adm": None, "left": None, "balance": None, "n_like": 0})
             continue
         occ = t.get("beds_occupied")
+        pd = (date.fromisoformat(d) - timedelta(days=1)).isoformat()
+        adm = left = bal = 0
+        n_like = 0
+        for days in data.values():                                      # the facilities that told the patients on both days and the hospitalised of the day
+            a, b = days.get(pd), days.get(d)
+            if a and b and "beds_occupied" in a and "beds_occupied" in b and "visits_flu_inp" in b:
+                n_like += 1
+                adm += b["visits_flu_inp"]
+                bal += b["visits_flu_inp"] - (b["beds_occupied"] - a["beds_occupied"])
+                left += a["beds_occupied"] + b["visits_flu_inp"] - b["beds_occupied"]
+        like = n_like > 0
         rows.append({"date": d, "hosp": t.get("visits_flu_inp"), "disch": t.get("disch"), "diff": (t.get("visits_flu_inp", 0) - t.get("disch", 0)), "occupied": occ,
                      "occ_change": None if prev_occ is None or occ is None else occ - prev_occ, "occupancy": t.get("occupancy"),
-                     "beds": t.get("beds_flu_occ", t.get("beds_flu")) if occ is not None else None})       # the beds for flu of the facilities that told the occupied ones: the line the patients are compared with
+                     "beds": t.get("beds_flu_occ", t.get("beds_flu")) if occ is not None else None,       # the beds for flu of the facilities that told the occupied ones: the line the patients are compared with
+                     "adm": adm if like else None, "left": left if like else None, "balance": (adm - left) if like else None, "n_like": n_like})
         prev_occ = occ if occ is not None else prev_occ
     return {"rows": rows}
