@@ -262,11 +262,13 @@ async function loadHD(silent) {
     const r = await api("/api/hosp-disch?" + qs({ d1: a, d2, region_id: F.region_id, district_id: F.district_id, facility_id: F.facility_id }));
     if (!$("#hd")) return;
     const have = r.rows.filter(x => x.hosp != null || x.disch != null), sum = k => have.reduce((t, x) => t + (x[k] || 0), 0), dm = d => d.split("-").reverse().join(".");
-    const stat = (l, v, cls) => `<div class="hd-s"><span>${l}</span><b class="${cls || ""}">${v}</b></div>`;
+    const stat = (l, v) => `<div class="hd-s"><span>${l}</span><b>${v}</b></div>`;
+    const lastOcc = [...r.rows].reverse().find(x => x.occupied != null);
     H($("#hd"), silent).innerHTML = `<p class="muted sm hd-p">${T("Период")}: <b>${dm(a)} — ${dm(d2)}</b> · ${T("дней с отчётами: {n} из {m}", { n: have.length, m: r.rows.length })}</p>
-      <div class="hd-sum">${stat(T("Госпитализации за период"), num(sum("hosp")))}${stat(T("Выписки за период"), num(sum("disch")))}${stat(T("Разница"), (sum("hosp") - sum("disch") > 0 ? "+" : "") + num(sum("hosp") - sum("disch")), sum("hosp") - sum("disch") > 0 ? "bad" : "ok")}</div>` +
-      barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации"), values: r.rows.map(x => x.hosp) }, { name: T("Выписки"), values: r.rows.map(x => x.disch) }]) +
-      `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Госп.")}</th><th class="n">${T("Выписки")}</th><th class="n">${T("Разница")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Изм.")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.hosp)}</td><td class="n">${num(x.disch)}</td><td class="n">${num(x.diff)}</td><td class="n">${num(x.occupied)}</td><td class="n">${x.occ_change == null ? "—" : (x.occ_change > 0 ? "+" : "") + x.occ_change}</td></tr>`).join("")}</table></div>`;
+      <div class="hd-sum">${stat(T("Госпитализации за период"), num(sum("hosp")))}${stat(T("Выписано за период (все больные)"), num(sum("disch")))}${stat(T("В стационаре на конец периода"), lastOcc ? num(lastOcc.occupied) : "—")}</div>
+      <p class="muted sm hd-p">${T("Госпитализации — только больные гриппом и ОРВИ, выписанные — все больные стационара: эти числа нельзя вычитать одно из другого.")}</p>` +
+      barChart(r.rows.map(x => x.date), [{ name: T("Госпитализации: грипп и ОРВИ"), values: r.rows.map(x => x.hosp) }, { name: T("Выписано (все больные)"), values: r.rows.map(x => x.disch) }]) +
+      `<div class="scroll-x" style="max-height:200px;overflow:auto"><table><tr><th>${T("Дата")}</th><th class="n">${T("Госп.")}</th><th class="n">${T("Выписано (все)")}</th><th class="n">${T("В стационаре")}</th><th class="n">${T("Изм.")}</th></tr>${r.rows.slice().reverse().map(x => `<tr><td>${x.date}</td><td class="n">${num(x.hosp)}</td><td class="n">${num(x.disch)}</td><td class="n">${num(x.occupied)}</td><td class="n">${x.occ_change == null ? "—" : (x.occ_change > 0 ? "+" : "") + x.occ_change}</td></tr>`).join("")}</table></div>`;
   } catch (e) { fail(e); }
 }
 async function loadTable(d1, d2, silent) {
