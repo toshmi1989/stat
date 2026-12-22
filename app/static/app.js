@@ -175,15 +175,17 @@ async function dashboard(silent) {
   tilt($("#dash"));
   const rem = $("#remind"); if (rem) rem.onclick = () => remindDlg(dash.requested);
   const rb = $("#rep-docx"); if (rb) rb.onclick = async () => {                    // the report in Word: the last 30 days up to the day the cards show, or the period of the page
-    const end = F.preset === "day" ? dash.used_date : d2, from = F.preset === "day" ? addDays(end, -29) : d1;
+    const end = F.preset === "day" ? dash.used_date : d2, from = F.preset === "day" ? addDays(end, -29) : d1, url = "/api/report.docx?" + qs({ d1: from, d2: end });
     rb.disabled = true;
     try {
-      const res = await fetch("/api/report.docx?" + qs({ d1: from, d2: end }), { credentials: "same-origin" });
+      const res = await fetch(url, { credentials: "same-origin" });                // first the check: a message instead of a page with an error when there is nothing to write about
       if (!res.ok) { let m = T("Не удалось составить отчёт"); try { m = (await res.json()).error || m; } catch (_) {} toast(m); return; }
-      const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = ((res.headers.get("content-disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "hisobot.docx";
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      const name = ((res.headers.get("content-disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "hisobot.docx";
+      const a = document.createElement("a"); a.href = url; a.download = name;      // a plain link, like «Выгрузка»: the browser takes the name and the type from the server, not from a blob
+      document.body.appendChild(a); a.click(); a.remove();
     } catch (e) { fail(e); } finally { rb.disabled = false; }
   };
+
   const [u1, u2] = dash.fallback ? [dash.used_date, dash.used_date] : [d1, d2];   // tables follow the day the KPI cards show
   $("#rt-v").onclick = e => { const b = e.target.closest("[data-v]"); if (!b || b.dataset.v === RT_VIEW) return; RT_VIEW = b.dataset.v; document.querySelectorAll("#rt-v button").forEach(x => x.classList.toggle("on", x === b)); loadTable(u1, u2); };
   loadTable(u1, u2, silent); loadDyn(silent); loadHD(silent); loadBeds(u1, u2, silent); loadViz(u1, u2, silent);
