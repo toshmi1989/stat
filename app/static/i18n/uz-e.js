@@ -21,6 +21,7 @@ Object.assign(window.UZ, {
   "Только больные гриппом и ОРВИ. Выбыли = лежало вчера + поступило − лежит сегодня: выписанные, переведённые и умершие вместе. Считается по учреждениям, сдавшим отчёт и вчера, и сегодня. Баланс выше нуля — больных в стационаре прибавляется.": "Faqat gripp va ORVI bemorlari. Chiqqanlar = kecha yotgan + yotqizilgan − bugun yotgan: chiqarilgan, ko‘chirilgan va vafot etganlar birga. Kecha ham, bugun ham hisobot topshirgan muassasalar bo‘yicha hisoblanadi. Balans noldan yuqori bo‘lsa — statsionarda bemorlar ko‘payayapti.",
   "Поступили (грипп и ОРВИ)": "Yotqizilganlar (gripp va ORVI)", "Выбыли (расчёт)": "Chiqqanlar (hisob)", "Поступили": "Yotqizilgan", "Выбыли": "Chiqqan", "Баланс": "Balans",
   "Все выписанные больные, не только с гриппом": "Barcha chiqarilgan bemorlar, faqat gripp emas", "Лежащих стало больше, чем поступило: проверьте отчёты": "Yotganlar yotqizilganlardan ko‘p ko‘paygan: hisobotlarni tekshiring",
+  "Отчёт": "Hisobot", "Текст отчёта для руководства в Word: по шаблону, из текущих данных": "Rahbariyat uchun hisobot matni Word’da: shablon bo‘yicha, joriy ma’lumotlardan", "Не удалось составить отчёт": "Hisobotni tuzib bo‘lmadi",
   "Скачать в Excel": "Excel’ga yuklab olish",
   "Обращения: грипп и ОРВИ": "Murojaatlar: gripp va ORVI", "Госпитализации: грипп и ОРВИ": "Yotqizilganlar: gripp va ORVI", "Загрузка коек": "O‘rinlar bandligi",
   "к последней полной декаде, в среднем за день": "oxirgi to‘liq dekadaga nisbatan, kuniga o‘rtacha",

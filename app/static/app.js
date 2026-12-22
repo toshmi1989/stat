@@ -159,7 +159,7 @@ async function dashboard(silent) {
   const dynCard = `<div class="card"><h3>${T("Динамика")}</h3><div class="lbl">${T("Показатель")}</div><div class="chips" id="dyn-m" data-keep></div><div class="lbl">${T("Сравнить регионы")} <span class="muted">${T("(до 5)")}</span></div><div class="chips" id="dyn-r" data-keep></div><div id="dyn" data-keep></div></div>`;
   const rankCard = `<div class="card"><div class="row"><h2>${T("Лидеры по обращениям")}</h2></div><div id="rank" data-keep>…</div></div>`;
   H($("#dash"), silent).innerHTML = `<div class="hero"><div><h1>${F.preset === "day" ? T("Сводка за {date}", { date: longDate(dash.used_date) }) : T("Сводка за период {d1} — {d2}", { d1, d2 })}</h1><div class="sub">${ME.org ? esc(T(ME.org)) + " · " : ""}${T("по {a} из {b} учреждений", { a: k.reported, b: k.facilities })}${dash.fallback ? " · " + T("данных за выбранный день нет, показан последний день с данными") : ""}</div></div>
-    <div class="acts"><a class="btn" href="#/export">${T("⬇ Выгрузка")}</a></div></div>
+    <div class="acts"><button class="btn" id="rep-docx" title="${esc(T("Текст отчёта для руководства в Word: по шаблону, из текущих данных"))}">📝 ${T("Отчёт")}</button><a class="btn" href="#/export">${T("⬇ Выгрузка")}</a></div></div>
     ${canWrite && isToday && owe > 0 ? `<div class="cta"><span style="font-size:22px">⏰</span><div><b>${T("{n} учреждений ещё не сдали сводку за сегодня", { n: owe })}</b><div class="sub muted">${T("Бот напомнит ответственным одним сообщением с кнопкой отправки")}</div></div><div class="acts"><button class="btn warn" id="remind">${T("🔔 Отправить уведомление не сдавшим")}</button></div></div>` : ""}
     <div class="kpis">${KPI.map(([key, label, ic, tone], i) => `<div class="kpi tilt" data-t="${tone}" style="--i:${i}" title="${esc(askedAs(key))}"><div class="ic">${ic}</div><div class="v">${kpiValue(key, k)}</div><div class="l">${label}</div></div>`).join("")}</div>
     <div class="topgrid">${mapCard()}<div class="sidecol">
@@ -174,6 +174,16 @@ async function dashboard(silent) {
   if (!silent) countUp($("#dash"));
   tilt($("#dash"));
   const rem = $("#remind"); if (rem) rem.onclick = () => remindDlg(dash.requested);
+  const rb = $("#rep-docx"); if (rb) rb.onclick = async () => {                    // the report in Word: the last 30 days up to the day the cards show, or the period of the page
+    const end = F.preset === "day" ? dash.used_date : d2, from = F.preset === "day" ? addDays(end, -29) : d1;
+    rb.disabled = true;
+    try {
+      const res = await fetch("/api/report.docx?" + qs({ d1: from, d2: end }), { credentials: "same-origin" });
+      if (!res.ok) { let m = T("Не удалось составить отчёт"); try { m = (await res.json()).error || m; } catch (_) {} toast(m); return; }
+      const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = ((res.headers.get("content-disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "hisobot.docx";
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (e) { fail(e); } finally { rb.disabled = false; }
+  };
   const [u1, u2] = dash.fallback ? [dash.used_date, dash.used_date] : [d1, d2];   // tables follow the day the KPI cards show
   $("#rt-v").onclick = e => { const b = e.target.closest("[data-v]"); if (!b || b.dataset.v === RT_VIEW) return; RT_VIEW = b.dataset.v; document.querySelectorAll("#rt-v button").forEach(x => x.classList.toggle("on", x === b)); loadTable(u1, u2); };
   loadTable(u1, u2, silent); loadDyn(silent); loadHD(silent); loadBeds(u1, u2, silent); loadViz(u1, u2, silent);

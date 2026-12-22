@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, messages as msgs, forecast, notify, people, reports, rules, stats, tg, tgapp, xlsx_import
+from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, messages as msgs, forecast, notify, people, report_doc, reports, rules, stats, tg, tgapp, xlsx_import
 from .db import all_settings, audit, connect, delete_facilities, delete_reports, init_db, now, now_dt, today, tx
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -2002,6 +2002,27 @@ def api_coverage_xlsx(request: Request, d1: str = "", d2: str = ""):
         c.close()
     name = f"{'qamrov' if lang == 'uz' else 'coverage'}_{a}_{b}.xlsx"
     return Response(coverage.xlsx(data, lang), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/report.docx")
+def api_report_docx(request: Request):
+    """The report for the leadership in Word (Uzbek, Cyrillic) on the template of the Ministry: built from the current figures for the period (the last 30 days when the dashboard shows one day)."""
+    u = me(request)
+    d1, d2 = period(request)
+    if (date.fromisoformat(d2) - date.fromisoformat(d1)).days > 366:
+        bad("Период отчёта не больше года")
+    c = connect()
+    try:
+        try:
+            data = report_doc.build(c, u, d1, d2)
+        except report_doc.NoData:
+            raise HTTPException(422, "Не хватает данных для отчёта: за выбранный период нет отчётов.")
+        audit(c, "export", "report", "docx", {"d1": d1, "d2": d2})
+        c.commit()
+    finally:
+        c.close()
+    name = f"hisobot_{d2}.docx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/export")
