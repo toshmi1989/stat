@@ -44,6 +44,11 @@ def day_txt(d: date) -> str:
     return f"{d.day} {MONTH[d.month - 1]}"
 
 
+def day_from(d: date) -> str:
+    """«8 декабрдан»: the month without the soft sign before the ending."""
+    return f"{d.day} {MONTH[d.month - 1].rstrip('ь')}дан"
+
+
 def count_base(n: int) -> str:
     """«437 мингта» / «120 та»: the count before the noun in the ablative («… чақириқдан»)."""
     return f"{num(n / 1000)}{NB}мингта" if n >= 1000 else f"{num(n)}{NB}та"
@@ -113,32 +118,121 @@ def _ems_block(c, user, d1: date, end: date, rn: dict) -> dict:
     return out
 
 
+LAT = {"a": "а", "b": "б", "d": "д", "e": "е", "f": "ф", "g": "г", "h": "ҳ", "i": "и", "j": "ж", "k": "к", "l": "л", "m": "м", "n": "н", "o": "о", "p": "п", "q": "қ", "r": "р", "s": "с",
+       "t": "т", "u": "у", "v": "в", "x": "х", "y": "й", "z": "з"}
+DIGRAPH = [("o‘", "ў"), ("g‘", "ғ"), ("sh", "ш"), ("ch", "ч"), ("ng", "нг"), ("yo", "ё"), ("yu", "ю"), ("ya", "я"), ("ye", "е")]
+
+
+def cyr(name: str) -> str:
+    """A facility is stored as it was typed: some names are in the Latin script. The report is in Cyrillic, so such a name is written in Cyrillic (the usual rules of the Uzbek alphabet)."""
+    if re.search("[А-Яа-яЁёЎўҚқҒғҲҳ]", name) or not re.search("[A-Za-z]", name):
+        return name
+    t = re.sub("[ʻʼ’‘`']", "‘", name)
+    out, i = [], 0
+    while i < len(t):
+        for lat, c in DIGRAPH:
+            if t[i:i + len(lat)].lower() == lat:
+                out.append(c.upper() if t[i].isupper() else c)
+                i += len(lat)
+                break
+        else:
+            ch = t[i]
+            if ch.lower() == "e" and (i == 0 or not t[i - 1].isalpha()):
+                out.append("Э" if ch.isupper() else "э")
+            elif ch.lower() in LAT:
+                out.append(LAT[ch.lower()].upper() if ch.isupper() else LAT[ch.lower()])
+            elif ch != "‘":
+                out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def dec_label(row: dict) -> str:
+    a, b = date.fromisoformat(row["start"]), date.fromisoformat(row["end"])
+    return f"{MONTH[a.month - 1]} {a.day}-{b.day}"
+
+
+def _coverage(data: dict, start: date, end: date, total: int, visible: list) -> dict:
+    """How complete the reports are: the facilities that sent a report on each day, the lowest day and the facilities that sent nothing for the whole period."""
+    per_day: dict = {}
+    seen = set()
+    for fid, days in data.items():
+        for d, v in days.items():
+            if start.isoformat() <= d <= end.isoformat() and "visits_flu" in v:
+                per_day[d] = per_day.get(d, 0) + 1
+                seen.add(fid)
+    low = min(per_day.items(), key=lambda x: x[1]) if per_day else None
+    silent = [fid for fid in visible if fid not in seen]
+    return {"days": per_day, "seen": len(seen), "silent": silent, "low": low, "total": total}
+
+
 def paragraphs(c, user, d1: str, d2: str) -> list[str]:
     """The paragraphs of the report in a light markup: **bold**. Raises NoData when the platform has nothing to write about."""
     st = all_settings(c)
     end_req = min(date.fromisoformat(d2), today())
     end = forecast.last_complete_day(end_req, st)
     start = min(date.fromisoformat(d1), end)
-    n = (end - start).days + 1
     whole = user["regions"] is None
     rep = "республикада" if whole else "ҳудудда"
     rep_by = "республика бўйича" if whole else "ҳудуд бўйича"
     rn = region_names(c)
-    period = f"Охирги **{n} кунда ({day_txt(start)}-{day_txt(end)})**"
+    th, crit = float(st.get("occ_elevated", 70)), float(st.get("occ_critical", 85))
+    fac = {r["id"]: (r["name_ru"], r["rid"]) for r in c.execute("SELECT f.id, f.name_ru, d.region_id AS rid FROM facilities f JOIN districts d ON d.id=f.district_id")}
+    data = stats.load(c, user, start.isoformat(), end.isoformat())["data"]
+    w, a = stats._where(user, None, None, None)
+    visible = [r["id"] for r in c.execute(f"SELECT f.id FROM facilities f JOIN districts d ON d.id=f.district_id JOIN regions r ON r.id=d.region_id WHERE {w}", a)]      # the facilities the user sees
+    total = len(visible)
     out: list[str] = []
-    th = float(st.get("occ_elevated", 70))
+    gist: list[str] = []                                                                           # the points of the conclusion
 
-    # the reports of the hospitals for the period
-    tot = stats.aggregate(c, user, start.isoformat(), end.isoformat(), "all").get("all") or {}
-    if tot.get("visits_flu"):
-        v, inp = tot["visits_flu"], tot.get("visits_flu_inp")
-        s = f"{period} шифохоналар ҳисоботига кўра грипп ва ЎРВИ билан **{num(v)}{NB}нафар** бемор мурожаат қилган"
-        s += f", уларнинг **{num(inp)}{NB}нафари ({num(100 * inp / v)}{NB}фоизи)** шифохонага ётқизилган." if inp else "."
-        g = _visits_growth(c, user, start, end)
-        if g is not None:
-            s += (f" Олдинги {n} кунга нисбатан мурожаатлар сони **{num(abs(g))}{NB}фоизга** {'ошган' if g > 0 else 'камайган'}." if abs(g) >= 1 else
-                  f" Олдинги {n} кунга нисбатан мурожаатлар сони деярли ўзгармаган.")
+    # the first day the reports are complete enough: the network joins in the first days and the early totals are not the disease
+    per = {}
+    for days in data.values():
+        for d, v in days.items():
+            if "visits_flu" in v:
+                per[d] = per.get(d, 0) + 1
+    asked = start
+    if per:
+        full = 0.8 * max(per.values())
+        first = next((d for d in sorted(per) if per[d] >= full), None)
+        if first and date.fromisoformat(first) > start:
+            start = date.fromisoformat(first)
+    n = (end - start).days + 1
+    period = f"Охирги **{n} кунда ({day_txt(start)}-{day_txt(end)})**"
+    sd, ed = start.isoformat(), end.isoformat()
+
+    # the visits and the hospitalised: the shares only over the facility-days that have both figures (the question about the hospitalised is newer than the question about the visits)
+    vis = vis_inp = inp = ch = pg = ch_base = 0
+    inp_from = ""
+    for days in data.values():
+        for d, v in days.items():
+            if not (sd <= d <= ed) or "visits_flu" not in v:
+                continue
+            vis += v["visits_flu"]
+            if "visits_flu_inp" in v:
+                vis_inp += v["visits_flu"]
+                inp += v["visits_flu_inp"]
+                inp_from = d if not inp_from or d < inp_from else inp_from
+                if "visits_inp_children" in v:
+                    ch_base += v["visits_flu_inp"]
+                    ch += v["visits_inp_children"]
+                    pg += v.get("visits_inp_pregnant", 0)
+    if vis:
+        s = f"{period} шифохоналар ҳисоботига кўра грипп ва ЎРВИ билан **{num(vis)}{NB}нафар** бемор мурожаат қилган."
+        if start > asked:
+            s += f" Ҳисоботлар {day_from(start)} бошлаб етарли тўлиқликда келмоқда, шу сабабли ундан олдинги кунлар ҳисобга олинмади."
+        if inp and vis_inp:
+            s += (f" {day_from(date.fromisoformat(inp_from))} бошлаб (ётқизилганлар бўйича маълумот шу кундан тўлиқ) " if inp_from > sd else " ") + f"мурожаат қилганларнинг **{num(100 * inp / vis_inp)}{NB}фоизи** — **{num(inp)}{NB}нафари** шифохонага ётқизилган."
         out.append(s)
+        if ch_base and ch:
+            s = f"Ётқизилган беморларнинг **{num(100 * ch / ch_base)}{NB}фоизини ({num(ch)}{NB}нафар)** ёш болалар"
+            s += f", **{num(pg)}{NB}нафарини** ҳомиладор аёллар ташкил этади." if pg else " ташкил этади."
+            out.append(s)
+        g = _visits_growth(c, user, end - timedelta(days=9), end)
+        if g is not None and abs(g) >= 1:
+            out.append(f"Охирги 10 кунда кунлик мурожаатлар сони олдинги 10 кунга нисбатан **{num(abs(g))}{NB}фоизга** {'ошган' if g > 0 else 'камайган'} (бир хил ҳисобот берган муассасалар бўйича).")
+            if g > 0:
+                gist.append(f"кунлик мурожаатлар {num(g)}{NB}фоизга ўсмоқда")
 
     # the ambulance
     e = _ems_block(c, user, start, end, rn)
@@ -153,8 +247,7 @@ def paragraphs(c, user, d1: str, d2: str) -> list[str]:
             out.append(s)
         if e.get("nat"):
             a, b = e["nat"]
-            s = f"**{next(ordinals)}**, охирги 12 кунда тез ёрдам орқали кунлик госпитализация {rep_by} **{num(a)}{NB}нафардан {num(b)}{NB}нафарга** "
-            s += f"{'ошган' if b > a else 'камайган'}"
+            s = f"**{next(ordinals)}**, охирги 12 кунда тез ёрдам орқали кунлик госпитализация {rep_by} **{num(a)}{NB}нафардан {num(b)}{NB}нафарга** {'ошган' if b > a else 'камайган'}"
             if e["grown"]:
                 parts = []
                 for r in e["grown"]:
@@ -162,6 +255,7 @@ def paragraphs(c, user, d1: str, d2: str) -> list[str]:
                     how = f"{dec(ratio)}{NB}баробарга" if ratio >= 2 else f"{num(100 * (ratio - 1))}{NB}фоизга"
                     parts.append(f"**{r['loc']}** {how} ошган (**{num(r['a'])}{NB}нафардан {num(r['b'])}{NB}нафарга**)")
                 s += ", шу жумладан " + ", ".join(parts)
+                gist.append(f"тез ёрдам госпитализацияси {', '.join(r['loc'] for r in e['grown'])} ҳудудларида кескин ошмоқда")
             out.append(s + ".")
 
     # the patients in the hospitals on the last day
@@ -177,20 +271,25 @@ def paragraphs(c, user, d1: str, d2: str) -> list[str]:
         hot = sorted(((v["occupancy"], rid) for rid, v in reg.items() if v.get("occupancy") is not None and v["occupancy"] >= th and rid in rn), reverse=True)[:5]
         if hot:
             out.append(", ".join(f"**{rn[rid][1]}** **{num(o)}{NB}фоиз**" for o, rid in hot) + " ажратилган ўринлар банд. Ушбу ҳудудларда яна қўшимча жойларни ташкил этиш чораларини кўриш зарур бўлади.")
-        # the hospitals that treat many more patients than they have the beds for
-        names = {r["id"]: (r["name_ru"], r["rid"]) for r in c.execute("SELECT f.id, f.name_ru, d.region_id AS rid FROM facilities f JOIN districts d ON d.id=f.district_id")}
-        over = []
+            gist.append(f"ўринлар энг банд ҳудудлар — {', '.join(rn[rid][0] for _, rid in hot[:3])}")
+        over, above = [], 0
         for fid, days in stats.load(c, user, ld, ld)["data"].items():
             v = days.get(ld) or {}
             b, p = v.get("beds_flu"), v.get("beds_occupied")
-            if b and p is not None and b >= MIN_BEDS and p >= OVERLOAD * b and fid in names:
-                over.append((p / b, p - b, fid, b, p))
+            if b and p is not None and b >= MIN_BEDS and fid in fac:
+                above += p > b
+                if p >= OVERLOAD * b:
+                    over.append((p / b, p - b, fid, b, p))
+        if above:
+            s = f"**{num(above)}{NB}та** шифохонада беморлар сони ажратилган ўринлардан ортиқ"
+            if over:
+                s += f", шундан **{num(len(over))}{NB}тасида** ажратилган ўринга нисбатан **{OVERLOAD:.0f}{NB}баробар ва ундан кўп** (энг юқориси **{dec(max(o[0] for o in over))}{NB}баробар**) бемор даволанмоқда"
+            out.append(s + ".")
+            gist.append(f"{num(above)}{NB}та шифохонада ўринлар етишмайди")
         if over:
             over.sort(key=lambda x: (-x[1], -x[0]))
-            s = (f"Ажратилган ўринларни шифохоналар кесимида таҳлил қилсак, **{num(len(over))}{NB}та** шифохонада ажратилган ўринга нисбатан **{OVERLOAD:.0f}{NB}баробар ва ундан кўп** "
-                 f"(энг юқориси **{dec(max(o[0] for o in over))}{NB}баробар**) беморлар даволанаётганлиги кузатилмоқда.")
-            out.append(s)
-            ex = [f"**«{names[fid][0]}»** ({rn[names[fid][1]][0] if names[fid][1] in rn else ''}) — **{num(b)}{NB}та** ўрин ажратилган, лекин **{num(p)}{NB}нафар** бемор" for _, _, fid, b, p in over[:5]]
+            ex = [f"**«{cyr(fac[fid][0])}»** ({rn[fac[fid][1]][0] if fac[fid][1] in rn else ''}) — **{num(b)}{NB}та** ўрин ажратилган, лекин **{num(p)}{NB}нафар** бемор{' (маълумот аниқлаштирилсин)' if p / b > 3 else ''}"
+                  for _, _, fid, b, p in over[:5]]
             out.append("Мисол учун: " + "; ".join(ex) + " даволанмоқда.")
             out.append("Ушбу ҳудудларда зудлик билан грипп ўринларини ошириш, зарур дори-дармонлар заҳирасини шакллантириш керак бўлади.")
     # the very severe
@@ -201,13 +300,58 @@ def paragraphs(c, user, d1: str, d2: str) -> list[str]:
             rest = ex_total - sum(x for x, _ in top)
             parts = [f"{rn[rid][1]} **{num(x)}{NB}нафар**" for x, rid in top] + ([f"бошқа ҳудудларда **{num(rest)}{NB}нафар**"] if rest > 0 and top else [])
             s = f"**{next(ordinals)}**, {rep} **{num(ex_total)}{NB}нафар ўта оғир**" + (f" ({', '.join(parts)})" if parts else "") + " ҳолатдаги беморлар даволанаяпти."
+            gist.append(f"{num(ex_total)}{NB}нафар ўта оғир бемор" + (f" ({rn[top[0][1]][1]} {num(top[0][0])}{NB}нафар)" if top else ""))
         else:
             s = f"**{next(ordinals)}**, {rep} ўта оғир ҳолатдаги беморлар қайд этилмаган."
         if now.get("severe"):
             s += f" Оғир ҳолатдагилар сони — **{num(now['severe'])}{NB}нафар**."
         out.append(s)
+
+    # the forecast of the bed load (decades)
+    try:
+        fc = forecast.decades(c, user, ref=ld)
+    except Exception:
+        fc = {}
+    rows = [r for r in fc.get("rows", []) if r.get("forecast") and r.get("occupancy") is not None] if fc.get("ok") else []
+    if rows:
+        pick = [rows[0]]
+        for cond in (lambda r: r["occupancy"] >= crit, lambda r: r["occupancy"] >= 100):
+            hit = next((r for r in rows if cond(r)), None)
+            if hit and hit not in pick:
+                pick.append(hit)
+        if len(pick) == 1 and rows[-1] is not pick[0]:
+            pick.append(rows[-1])
+        parts = [f"{dec_label(r)} — **{num(r['occupancy'])}{NB}фоиз** ({num(r['occupancy_low'])}-{num(r['occupancy_high'])}{NB}фоиз)" for r in pick]
+        s = f"Прогнозга кўра, грипп ва ЎРВИ учун ажратилган ўринларнинг банд бўлиши: " + "; ".join(parts) + "."
+        if fc.get("reliability") == "low":
+            s += " Прогноз ишончлилиги паст, чунки кузатув даври қисқа."
+        over100 = next((r for r in rows if r["occupancy"] >= 100), None)
+        if over100:
+            s += f" **{dec_label(over100)}** декадасидан бошлаб ажратилган ўринлар етишмай қолиши кутилмоқда, шу сабабли ўринлар сонини олдиндан кўпайтириш зарур."
+            gist.insert(0, f"прогнозга кўра {dec_label(over100)} декадасидан ўринлар етишмайди ({num(over100['occupancy'])}{NB}фоиз)")
+        elif next((r for r in rows if r["occupancy"] >= crit), None):
+            hit = next(r for r in rows if r["occupancy"] >= crit)
+            gist.insert(0, f"прогнозга кўра {dec_label(hit)} декадасида ўринлар бандлиги {num(hit['occupancy'])}{NB}фоизга етади")
+        out.append(s)
+
+    # how complete the data is: the reader must know how far to trust the figures
+    cov = _coverage(data, start, end, total, visible)
+    if cov["seen"] and total:
+        s = f"Маълумотлар тўлиқлиги: тизимдаги **{num(total)}{NB}та** муассасадан **{num(cov['seen'])}{NB}таси ({num(100 * cov['seen'] / total)}{NB}фоиз)** ҳисобот даврида ҳисобот топширган"
+        if cov["silent"]:
+            nm = ", ".join(f"«{cyr(fac[f][0])}»" for f in cov["silent"][:3] if f in fac)
+            s += f"; **{num(len(cov['silent']))}{NB}та** муассаса ҳисобот топширмаган" + (f" ({nm})" if nm else "")
+        s += "."
+        if cov["low"]:
+            d, k = cov["low"]
+            s += f" Энг паст қамров — {day_txt(date.fromisoformat(d))} ({num(100 * k / total)}{NB}фоиз)."
+        out.append(s)
+        if cov["silent"]:
+            gist.append(f"{num(len(cov['silent']))}{NB}та муассаса ҳисобот бермаган")
     if not out:
         raise NoData()
+    if gist:
+        out.append("**Хулоса:** " + "; ".join(f"{i}) {g}" for i, g in enumerate(gist[:5], 1)) + ".")
     return out
 
 
