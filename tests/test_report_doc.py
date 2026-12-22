@@ -65,3 +65,45 @@ def test_the_docx_is_on_the_template_and_the_api_sends_it(client):
     paras = ElementTree.fromstring(doc).findall(".//w:p", ns)
     assert len(paras) >= 6 and any(p.find(".//w:b", ns) is not None for p in paras)           # the figures are in bold
     assert "Muminov" not in z.read("docProps/core.xml").decode("utf8")                        # nothing of the author of the template
+
+
+def test_early_days_with_few_reports_and_the_hospitalised_without_data_do_not_distort_the_shares(client):
+    """The network joins in the first days (few reports) and the question about the hospitalised is newer than the visits: the share is counted only where both figures are there."""
+    from app import report_doc
+    from app.db import connect, today
+    d2 = today() - timedelta(days=2)
+    fs = [make_facility(1, fac=f"Больница {i}") for i in range(5)]
+    day = d2 - timedelta(days=11)
+    while day <= d2:
+        k = (day - (d2 - timedelta(days=11))).days
+        for i, f in enumerate(fs):
+            if k < 3 and i > 0:
+                continue                                                                      # the first three days: one facility of five
+            if k < 8:
+                put_report(f, day.isoformat(), visits_flu=10, visits_flu_inp=0, **{**BASE, "visits_flu_amb": 10})
+            else:
+                put_report(f, day.isoformat(), visits_flu=10, visits_flu_inp=5, **{**BASE, "visits_flu_amb": 5, "visits_inp_pregnant": 1, "visits_inp_children": 3})
+        day += timedelta(days=1)
+    c = connect()
+    c.execute("DELETE FROM report_values WHERE code IN ('visits_flu_inp','visits_inp_children','visits_inp_pregnant') AND report_id IN (SELECT id FROM reports WHERE report_date < ?)", ((d2 - timedelta(days=3)).isoformat(),))
+    c.commit()                                                                                # the days before the question about the hospitalised was asked have no such figures
+    ps = report_doc.paragraphs(c, SU, (d2 - timedelta(days=11)).isoformat(), d2.isoformat())
+    text = "\n".join(ps)
+    assert "Охирги **9 кунда" in text and "етарли тўлиқликда" in text                         # the three thin days are left out and the reader is told
+    assert "**50\u00a0фоизи**" in text and "**100\u00a0нафари**" in text                     # 100 of 200 visits in the four days that have both figures
+    assert "**60\u00a0фоизини (60\u00a0нафар)** ёш болалар" in text                          # 60 of 100 hospitalised are children
+    assert "Маълумотлар тўлиқлиги" in text and "**5\u00a0та** муассасадан **5\u00a0таси" in text
+
+
+def test_a_facility_without_reports_is_named_and_latin_names_are_written_in_cyrillic(client):
+    from app import report_doc
+    from app.db import connect, today
+    d2 = today() - timedelta(days=2)
+    d1 = d2 - timedelta(days=9)
+    fill(d1, d2)
+    make_facility(1, fac="Xovos tuman tibbiyot birlashmasi")
+    text = "\n".join(report_doc.paragraphs(connect(), SU, d1.isoformat(), d2.isoformat()))
+    assert "**1\u00a0та** муассаса ҳисобот топширмаган («Ховос туман тиббиёт бирлашмаси»)" in text
+    assert "**Хулоса:**" in text and "1\u00a0та муассаса ҳисобот бермаган" in text
+    assert report_doc.cyr("Andijon Viloyati Yuqumli kasalliklar shifoxonasi") == "Андижон Вилояти Юқумли касалликлар шифохонаси"
+    assert report_doc.cyr("Eski o‘rin sho‘ba") == "Эски ўрин шўба" and report_doc.cyr("Больница 1") == "Больница 1"
