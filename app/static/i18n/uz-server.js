@@ -34,6 +34,8 @@ Object.assign(window.UZ, {
   "Конец периода раньше начала": "Davr oxiri davr boshidan oldin",
   "Начало периода позже конца": "Davr boshi davr oxiridan keyin",
   "Период не больше 800 дней": "Davr 800 kundan oshmasligi kerak",
+  "Период отчёта не больше года": "Hisobot davri bir yildan oshmasligi kerak",
+  "Не хватает данных для отчёта: за выбранный период нет отчётов.": "Hisobot uchun ma’lumot yetarli emas: tanlangan davrda hisobotlar yo‘q.",
   "Период слишком длинный": "Davr juda uzun",
   // reports
   "Отчёт не найден": "Hisobot topilmadi",
