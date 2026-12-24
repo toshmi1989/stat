@@ -332,7 +332,8 @@
   view.addEventListener("focusout", () => setTimeout(keyboard, 120));
   view.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest(".nx2")) e.preventDefault(); });          // the field keeps the focus: the keyboard does not jump between two questions
   view.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".nx2")) e.preventDefault(); });
-  view.addEventListener("focusin", e => { keyboard(); if (e.target.matches && e.target.matches(".q input")) setTimeout(() => { const f = e.target.closest(".q"); if (f) reveal(f); }, 320); });      // after the keyboard has come up
+  view.addEventListener("focusin", e => { keyboard(); if (e.target.matches && e.target.matches(".q input") && e.target.value) { const i = e.target; setTimeout(() => { if (document.activeElement === i) i.setSelectionRange(0, i.value.length); }, 30); }      // a new number replaces the old one: 50 over 500 must not become 50050
+    if (e.target.matches && e.target.matches(".q input")) setTimeout(() => { const f = e.target.closest(".q"); if (f) reveal(f); }, 320); });      // after the keyboard has come up
   view.addEventListener("click", e => {
     const q = e.target.closest && e.target.closest(".qc button");
     if (q) { hap("select"); setValue(q.closest(".q").id.slice(2), +q.dataset.q); }
@@ -395,7 +396,7 @@
     if (!isNum(V(S.act)) && S.act) { hap("warn"); const i = $("i-" + S.act); shake($("f-" + S.act)); if (i) i.focus({ preventScroll: true }); return; }
     const q = after();
     if (q) { hap("light"); return openQ(q.code, true); }
-    if (S.errors.length) { hap("warn"); if (document.documentElement.classList.contains("kb")) shake(stripEl); else { $("msgs").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); shake($("msgs")); } return; }        // the block has a contradiction: said here, not at the end
+    if (S.errors.length) { hap("warn"); if (document.documentElement.classList.contains("kb")) { shake(stripEl); const i = $("i-" + S.act); if (i) i.setSelectionRange(0, i.value.length); } else { $("msgs").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); shake($("msgs")); } return; }        // the block has a contradiction: said here, not at the end
     hap("select"); if (document.activeElement) document.activeElement.blur(); goStep(S.step + 1, "fwd");
   }
 

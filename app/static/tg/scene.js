@@ -6,7 +6,7 @@ const Scene = (() => {
   const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
   const NUM = v => typeof v === "number" && !isNaN(v);
   const pct = (a, b) => (b > 0 ? Math.round(1000 * a / b) / 10 : 0);
-  let L = "ru", box = null, svg = null, story = null, V = {}, cur = "", mode = "", cam = [0, 440, 360, 200], raf = 0;
+  let L = "ru", box = null, svg = null, story = null, V = {}, cur = "", mode = "", wide = false, trip = 0, cam = [0, 440, 360, 200], raf = 0;
   const t = (ru, uz) => (L === "uz" ? uz : ru);
 
   // ---------- the rooms of the building: 360 x 200 each, two by three, under the roof
@@ -64,7 +64,7 @@ const Scene = (() => {
   // ---------- the rooms with the answers in them; f — the question that is open (its people are bright, the others pale)
   const label = (room, big, sub, k, what) => {
     const g = svg.querySelector(`[data-room="${room}"]`);
-    g.querySelector(".nm").textContent = t(ROOMS[room].n[mode === "all" ? 2 : 0], ROOMS[room].n[mode === "all" ? 3 : 1]); g.querySelector(".big").textContent = big; g.querySelector(".sub").textContent = sub || ""; g.querySelector(".key").textContent = k > 1 ? `1 ${what} = ${k}` : "";
+    g.querySelector(".nm").textContent = t(ROOMS[room].n[wide ? 2 : 0], ROOMS[room].n[wide ? 3 : 1]); g.querySelector(".big").textContent = big; g.querySelector(".sub").textContent = sub || ""; g.querySelector(".key").textContent = k > 1 ? `1 ${what} = ${k}` : "";
   };
   const n0 = c => (NUM(V[c]) ? V[c] : 0), show = c => (NUM(V[c]) ? V[c].toLocaleString("ru-RU") : "—");
   const FOCUS = { som_severe: "sev", som_extreme: "ext", icu_som: "som", preg_severe: "sev", preg_extreme: "ext" };
@@ -142,14 +142,14 @@ const Scene = (() => {
   const lines = (s, max) => { const out = [""]; for (const w of s.split(" ")) { const l = out[out.length - 1]; if (l && (l + " " + w).length > max && out.length < 3) out.push(w); else out[out.length - 1] = l ? l + " " + w : w; } return out; };
   function storyHtml(code) {
     const who = WHO[code], n = who.length;
-    const ttl = code.startsWith("beds") ? t("Что считать?", "Nima hisoblanadi?") : t("Кого считать?", "Kim hisoblanadi?");
+    const at = ROOMS[WHERE[code]], ttl = code.startsWith("beds") ? t("Что считать?", "Nima hisoblanadi?") : t("Кого считать?", "Kim hisoblanadi?");
     return who.map(([cls, ru, uz, ok], i) => {
       const isBed = cls.startsWith("bed"), k = low ? (isBed ? 1.35 : 1.3) : isBed ? 1.9 : 2.05, x = 360 * (i + .5) / n, y = low ? (isBed ? 20 : 50) : isBed ? 74 : 122;
       return `<g class="tok ${ok ? "yes" : "no"}" style="--i:${i}"><g style="transform:translate(${x.toFixed(0)}px,0)"><g class="act"><rect class="card" x="${(-164 / n).toFixed(1)}" y="${low ? 2 : 38}" width="${(328 / n).toFixed(1)}" height="${low ? 96 : 152}" rx="${low ? 10 : 14}"/>
         <g class="u on ${cls}" style="transform:translate(${isBed ? -16 * k : 0}px,${y}px) scale(${k * (cls.includes("kid") && !isBed ? .82 : 1)})"><g class="in">${isBed ? bed + (cls.includes("icu") ? monitor : "") : person}</g></g>
         <text class="cap${n > 3 ? " sm" : ""}" text-anchor="middle">${lines(t(ru, uz), n > 3 ? 11 : 15).map((s, j) => `<tspan x="0" y="${low ? 64 + j * 12 : 146 + j * 14}">${s}</tspan>`).join("")}</text>
         <g class="stamp" style="--sx:${(164 / n - (low ? 12 : 15)).toFixed(1)}px;--sy:${low ? 14 : 53}px;--sk:${low ? .8 : 1}"><circle r="11"/>${ok ? `<path d="M-5 .5l3.500 3.500 6-7"/>` : `<path d="M-4-4l8 8M4-4l-8 8"/>`}</g></g></g></g>`;
-    }).join("") + (low ? "" : `<text class="ttl" x="16" y="25">${ttl}</text>`);
+    }).join("") + (low ? "" : `<text class="ttl" x="16" y="25">${at ? `<tspan class="at">${t(at.n[2], at.n[3])}</tspan> · ` : ""}${ttl}</text><g class="plan" transform="translate(318,7)">${Object.entries(ROOMS).filter(([id]) => id !== "yard").map(([id, r]) => `<rect class="${!at || at === r ? "on" : ""}" x="${r.x / 24}" y="${(r.y - 40) / 25}" width="13.5" height="6.800" rx="1.500"/>`).join("")}</g>`);
   }
 
   // ---------- the building
@@ -159,18 +159,41 @@ const Scene = (() => {
         <g class="tree"><rect x="276" y="132" width="9" height="46"/><circle cx="280" cy="112" r="30"/><circle cx="262" cy="126" r="19"/><circle cx="300" cy="128" r="18"/></g></g>`
       : `<g data-room="${id}" transform="translate(${r.x},${r.y})"><rect class="${id === "visits" ? "out" : "wall"} w-${id}" width="360" height="200"/><rect class="${id === "visits" ? "grass" : "floor"}" y="190" width="360" height="10"/>
         <g class="dep"><g class="beds"></g><g class="men"></g></g><text class="nm" x="16" y="24">${t(r.n[0], r.n[1])}</text><text class="big" x="344" y="32" text-anchor="end"></text><text class="sub" x="16" y="41"></text><text class="key" x="344" y="46" text-anchor="end"></text><rect class="edge" width="360" height="200"/></g>`;
-    return `<rect class="sky" x="-1400" y="-500" width="3520" height="1700"/><path class="roof" d="M-10 42L30 8h660l40 34z"/><g class="plus"><rect x="338" y="-4" width="44" height="34" rx="7"/><path d="M360 4v18M351 13h18"/></g>${Object.entries(ROOMS).map(room).join("")}`;
+    return `<rect class="sky" x="-1400" y="-500" width="3520" height="1700"/><path class="roof" d="M-10 42L30 8h660l40 34z"/><g class="plus"><rect x="338" y="-4" width="44" height="34" rx="7"/><path d="M360 4v18M351 13h18"/></g>${Object.entries(ROOMS).map(room).join("")}<g class="pin"><g><path d="M0 0C-9-16-24-27-24-44a24 24 0 0 1 48 0C24-27 9-16 0 0z"/><circle cy="-44" r="15"/><path class="cr" d="M0-52v16M-8-44h16"/></g></g>`;
   }
 
-  function camera(to) {
+  function camera(to, ms = 650) {
     cancelAnimationFrame(raf);
     const from = cam.slice(), t0 = performance.now(), set = v => { cam = v; svg.setAttribute("viewBox", v.map(x => x.toFixed(1)).join(" ")); };
     if (calm || from.every((x, i) => Math.abs(x - to[i]) < .5)) return set(to);
-    const tick = now => { const k = Math.min(1, (now - t0) / 650), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; set(from.map((x, i) => x + (to[i] - x) * e)); if (k < 1) raf = requestAnimationFrame(tick); };
+    const tick = now => { const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; set(from.map((x, i) => x + (to[i] - x) * e)); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
   }
   const BEDS = { som: "beds_som", surg: "beds_surg", icu: "beds_icu" };                    // while the beds themselves are asked every room shows its beds, not the patients
-  const look = () => { const r = ROOMS[WHERE[cur]]; camera(r ? [r.x, r.y, 360, low ? 100 : 200] : low ? [-846, -15, 2412, 670] : [-216, -20, 1152, 640]); };
+  const place = code => { const r = ROOMS[WHERE[code]]; return r ? [r.x, r.y, 360, low ? 100 : 200] : low ? [-846, -15, 2412, 670] : [-216, -20, 1152, 640]; };
+  const look = ms => camera(place(cur), ms);
+  const setWide = on => { if (wide === on) return; wide = on; box.classList.toggle("wide", on); };                   // far away the rooms carry short names in large letters
+  // The way from one department to the next: the camera steps back until both rooms are seen, the pin goes over to the new one, which is lit, and only then the camera comes in.
+  // `then` is called at the door; a number typed on the way ends the way at once.
+  const pinAt = where => { const r = ROOMS[where]; svg.querySelector(".pin").style.transform = r ? `translate(${r.x + 180}px,${r.y + (low ? 90 : 128)}px)` : "translate(360px,8px)"; };
+  let went = null;
+  function go(from, then) {
+    clearTimeout(trip); went = { from, then, at: performance.now() };
+    const to = WHERE[cur], a = ROOMS[from], b = ROOMS[to], q = seen(cur) > 1 ? .65 : 1;                       // who already knows the way goes it faster
+    svg.querySelectorAll("[data-room]").forEach(g => g.classList.toggle("goal", to === "all" || g.dataset.room === to));
+    box.classList.add("trip"); play(false); drawAll(cur); setTimeout(() => { if (trip) { setWide(true); drawAll(cur); } }, a ? 220 * q : 0);
+    let far = place("beds_total");
+    if (a && b) { const top = Math.min(a.y, b.y); far = low ? (a.y === b.y ? [-18, top - 5, 756, 210] : [-396, top - 10, 1512, 420]) : [-36, Math.min(top - (a.y === b.y ? 110 : 20), 225), 792, 440]; }
+    pinAt(from); camera(far, 500 * q);
+    trip = setTimeout(() => {
+      pinAt(to);
+      trip = setTimeout(() => { setWide(!b); drawAll(cur); look(700 * q); trip = setTimeout(arrive, 1000 * q); }, 850 * q);
+    }, 350 * q);
+  }
+  function arrive() {
+    clearTimeout(trip); const w = went; trip = 0; went = null; if (!w) return;
+    box.classList.remove("trip"); setWide(!ROOMS[WHERE[cur]]); look(300); drawAll(cur); w.then();
+  }
   const drawAll = f => Object.keys(draw).forEach(r => draw[r](WHERE[f] === r ? f : f.startsWith("beds_") && f !== "beds_reserve" ? BEDS[r] || "" : ""));
 
   // how often the scene of a question has been played on this phone: twice is enough, then the person starts it himself
@@ -189,27 +212,33 @@ const Scene = (() => {
       box.onclick = () => api.tell();
     },
     // «who is counted?» again: a tap on the picture or on the words under it; a second tap brings the answers back
-    tell() { if (mode === "one" && WHO[cur]) play(!box.classList.contains("telling") || !NUM(V[cur]), true); },
+    tell() { if (trip) return arrive(); if (mode === "one" && WHO[cur]) play(!box.classList.contains("telling") || !NUM(V[cur]), true); },
     // the question that is open: the camera goes to its room; without an answer the scene «who is counted» is shown
     show(code, values) {
-      V = values; const fresh = code !== cur || mode !== "one"; cur = code; mode = "one"; box.hidden = !WHO[code]; box.classList.remove("all");
+      const fresh = code !== cur || mode !== "one", from = mode === "one" ? WHERE[cur] : "";
+      V = values; if (fresh) { clearTimeout(trip); trip = 0; went = null; box.classList.remove("trip"); }
+      cur = code; mode = "one"; box.hidden = !WHO[code]; box.classList.remove("all");
       if (!WHO[code]) return;
-      look();
-      drawAll(code);
-      if (NUM(V[code])) return play(false);
-      if (fresh || !box.classList.contains("telling")) { const again = seen(code) < 2; play(true, again); if (again) mark(code); }
+      const scene = () => {
+        if (NUM(V[code])) return play(false);
+        if (fresh || !box.classList.contains("telling")) { const again = seen(code) < 2; play(true, again); if (again) mark(code); }
+      };
+      if (fresh && from !== WHERE[code] && !calm) return go(from, scene);                                    // another department: the way there is shown first
+      if (trip) return drawAll(code);
+      setWide(!ROOMS[WHERE[code]]); look(); drawAll(code); scene();
     },
-    update(values) { V = values; if (mode === "all") return drawAll(""); if (!WHO[cur]) return; drawAll(cur); if (NUM(V[cur]) === box.classList.contains("telling")) play(!NUM(V[cur]), false); },
+    update(values) { V = values; if (mode === "all") return drawAll(""); if (!WHO[cur]) return; if (trip) { if (NUM(V[cur])) arrive(); else drawAll(cur); return; } drawAll(cur); if (NUM(V[cur]) === box.classList.contains("telling")) play(!NUM(V[cur]), false); },
     // the whole hospital with all the answers in it: the last screen
-    all(values) { V = values; mode = "all"; cur = ""; box.hidden = false; box.classList.add("all"); play(false); camera([-6, -12, 732, 654]); drawAll(""); },
+    all(values) { V = values; clearTimeout(trip); trip = 0; went = null; box.classList.remove("trip"); setWide(true); mode = "all"; cur = ""; box.hidden = false; box.classList.add("all"); play(false); camera([-6, -12, 732, 654]); drawAll(""); },
     // the keyboard is open or closed: the same picture, low or high
     compact(on) {
       if (on === low || !box) return;
       low = on; box.classList.toggle("low", on); story.setAttribute("viewBox", on ? "0 0 360 100" : "0 0 360 200");
       if (mode !== "one" || !WHO[cur]) return;
-      look(); drawAll(cur); if (box.classList.contains("telling")) play(true, false);
+      if (trip) return on && performance.now() - went.at > 300 ? arrive() : go(went.from, went.then);                    // the keyboard came or went together with the question: the way is shown from the start, at the new height; a tap on the field later on ends it
+      look(on ? 1 : 300); drawAll(cur); if (box.classList.contains("telling")) play(true, false);
     },
-    hide() { if (box) box.hidden = true; mode = ""; },
+    hide() { if (box) box.hidden = true; clearTimeout(trip); trip = 0; went = null; mode = ""; },
   };
   return api;
 })();
