@@ -143,16 +143,13 @@
   function calcReach() { let i = 0; while (i < S.steps.length && !stepMissing(S.steps[i])) i++; S.reach = Math.max(S.reach, i); }
 
   // ---------- validation by the server (debounced): the rules are data on the site, so the page does not repeat them
-  let vt = 0, vseq = 0;
-  function scheduleValidate() {
-    clearTimeout(vt);
-    vt = setTimeout(async () => {
-      const seq = ++vseq, vals = scoped();
-      const r = await api("validate", { facility_id: S.fid, date: S.date, values: vals });
-      if (seq !== vseq || !r.ok) return;
-      S.errors = r.data.errors || []; S.warnings = r.data.warnings || [];
-      paintMessages(); paintDock();
-    }, 350);
+  let vt = 0, vseq = 0, stale = false;                                // stale: a number has changed since the last answer
+  function scheduleValidate() { clearTimeout(vt); stale = true; vt = setTimeout(validateNow, 350); }
+  async function validateNow() {
+    clearTimeout(vt); const seq = ++vseq, r = await api("validate", { facility_id: S.fid, date: S.date, values: scoped() });
+    if (seq !== vseq) return;
+    stale = false; S.errors = r.ok ? r.data.errors || [] : []; S.warnings = r.ok ? r.data.warnings || [] : [];      // no connection: an old error must not hold the person, the server checks everything again when the report is sent
+    paintMessages(); paintDock();
   }
 
   // ---------- frame: screens, header, dock, sheets
@@ -332,7 +329,9 @@
   view.addEventListener("focusout", () => setTimeout(keyboard, 120));
   view.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest(".nx2")) e.preventDefault(); });          // the field keeps the focus: the keyboard does not jump between two questions
   view.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".nx2")) e.preventDefault(); });
-  view.addEventListener("focusin", e => { keyboard(); if (e.target.matches && e.target.matches(".q input")) setTimeout(() => { const f = e.target.closest(".q"); if (f) reveal(f); }, 320); });      // after the keyboard has come up
+  view.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(".q input")) keyboard();      // not for a button: the page would move under the finger and the tap would be lost
+    if (e.target.matches && e.target.matches(".q input") && e.target.value) { const i = e.target; setTimeout(() => { if (document.activeElement === i) i.setSelectionRange(0, i.value.length); }, 30); }      // a new number replaces the old one: 50 over 500 must not become 50050
+    if (e.target.matches && e.target.matches(".q input")) setTimeout(() => { const f = e.target.closest(".q"); if (f) reveal(f); }, 320); });      // after the keyboard has come up
   view.addEventListener("click", e => {
     const q = e.target.closest && e.target.closest(".qc button");
     if (q) { hap("select"); setValue(q.closest(".q").id.slice(2), +q.dataset.q); }
@@ -391,11 +390,17 @@
     nx.classList.toggle("soft", here || bad); nx.classList.toggle("go", !miss && !bad);
   }
   const shake = el => { if (!el || calm) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); };
-  function next() {
+  let asking = false;
+  async function next() {
+    if (asking) return;
+    if (S.errors.length && stale) {                                    // the number has just been corrected: ask again before stopping at the old error
+      const act = S.act, step = S.step; asking = true; try { await validateNow(); } finally { asking = false; }
+      if (S.act !== act || S.step !== step || S.screen !== "step") return;
+    }
     if (!isNum(V(S.act)) && S.act) { hap("warn"); const i = $("i-" + S.act); shake($("f-" + S.act)); if (i) i.focus({ preventScroll: true }); return; }
+    if (S.errors.length) { hap("warn"); if (document.documentElement.classList.contains("kb")) { shake(stripEl); const i = $("i-" + S.act); if (i) i.setSelectionRange(0, i.value.length); } else { $("msgs").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); shake($("msgs")); } return; }        // a contradiction is stopped at the question where it appeared, not at the end of the block
     const q = after();
     if (q) { hap("light"); return openQ(q.code, true); }
-    if (S.errors.length) { hap("warn"); if (document.documentElement.classList.contains("kb")) shake(stripEl); else { $("msgs").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); shake($("msgs")); } return; }        // the block has a contradiction: said here, not at the end
     hap("select"); if (document.activeElement) document.activeElement.blur(); goStep(S.step + 1, "fwd");
   }
 
