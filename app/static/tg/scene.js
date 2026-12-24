@@ -28,11 +28,14 @@ const Scene = (() => {
   const monitor = `<g class="mon"><rect x="18" y="-9.500" width="14" height="9.500" rx="1.800"/><polyline points="19,-4.500 22,-4.500 23.500,-7.500 25.500,-1.800 27,-4.500 31,-4.500"/></g>`;
 
   const GRID = { bed: [[8, 4, 2, 1.8], [15, 5, 3, 1.4], [18, 6, 3, 1.26], [32, 8, 4, 1]], man: [[5, 5, 1, 2.3], [10, 5, 2, 1.55], [16, 8, 2, 1.45], [30, 10, 3, 1.08]] };
+  // while the keyboard is open the hospital is half as high: the upper half of the room, its people and beds in one or two rows
+  const LOW = { bed: [[8, 8, 1, 1.15], [16, 8, 2, .92], [24, 12, 2, .76], [32, 16, 2, .57]], man: [[8, 8, 1, 1.4], [15, 15, 1, 1.15], [30, 15, 2, .78]] };
+  let low = false;
   const CAP = { bed: 32, man: 30 };
   // where the unit i of n stands in its room
   function spot(kind, i, n) {
-    const [, cols, rows, k] = GRID[kind].find(g => n <= g[0]) || GRID[kind][GRID[kind].length - 1], c = i % cols, r = (i / cols) | 0, used = Math.max(1, Math.ceil(Math.min(n, cols * rows) / cols));
-    const w = 328 / cols, h = Math.min(136 / used, 74), top = 54 + (136 - h * used) / 2, x0 = 16 + c * w, y0 = top + r * h;
+    const G = (low ? LOW : GRID)[kind], [, cols, rows, k] = G.find(g => n <= g[0]) || G[G.length - 1], c = i % cols, r = (i / cols) | 0, used = Math.max(1, Math.ceil(Math.min(n, cols * rows) / cols));
+    const w = 328 / cols, H = low ? 47 : 136, h = Math.min(H / used, 74), top = (low ? 50 : 54) + (H - h * used) / 2, x0 = 16 + c * w, y0 = top + r * h;
     return kind === "bed" ? [x0 + (w - 32 * k) / 2, y0 + (h - 20 * k) / 2 + 3, k] : [x0 + w / 2, y0 + h - 2, k];
   }
   const pools = {};
@@ -141,12 +144,12 @@ const Scene = (() => {
     const who = WHO[code], n = who.length;
     const ttl = code.startsWith("beds") ? t("Что считать?", "Nima hisoblanadi?") : t("Кого считать?", "Kim hisoblanadi?");
     return who.map(([cls, ru, uz, ok], i) => {
-      const isBed = cls.startsWith("bed"), k = isBed ? 1.9 : 2.05, x = 360 * (i + .5) / n, y = isBed ? 74 : 122;
-      return `<g class="tok ${ok ? "yes" : "no"}" style="--i:${i}"><g style="transform:translate(${x.toFixed(0)}px,0)"><g class="act"><rect class="card" x="${(-164 / n).toFixed(1)}" y="38" width="${(328 / n).toFixed(1)}" height="152" rx="14"/>
+      const isBed = cls.startsWith("bed"), k = low ? (isBed ? 1.35 : 1.3) : isBed ? 1.9 : 2.05, x = 360 * (i + .5) / n, y = low ? (isBed ? 20 : 50) : isBed ? 74 : 122;
+      return `<g class="tok ${ok ? "yes" : "no"}" style="--i:${i}"><g style="transform:translate(${x.toFixed(0)}px,0)"><g class="act"><rect class="card" x="${(-164 / n).toFixed(1)}" y="${low ? 2 : 38}" width="${(328 / n).toFixed(1)}" height="${low ? 96 : 152}" rx="${low ? 10 : 14}"/>
         <g class="u on ${cls}" style="transform:translate(${isBed ? -16 * k : 0}px,${y}px) scale(${k * (cls.includes("kid") && !isBed ? .82 : 1)})"><g class="in">${isBed ? bed + (cls.includes("icu") ? monitor : "") : person}</g></g>
-        <text class="cap${n > 3 ? " sm" : ""}" text-anchor="middle">${lines(t(ru, uz), n > 3 ? 11 : 15).map((s, j) => `<tspan x="0" y="${146 + j * 14}">${s}</tspan>`).join("")}</text>
-        <g class="stamp" style="--sx:${(164 / n - 15).toFixed(1)}px"><circle r="11"/>${ok ? `<path d="M-5 .5l3.500 3.500 6-7"/>` : `<path d="M-4-4l8 8M4-4l-8 8"/>`}</g></g></g></g>`;
-    }).join("") + `<text class="ttl" x="16" y="25">${ttl}</text>`;
+        <text class="cap${n > 3 ? " sm" : ""}" text-anchor="middle">${lines(t(ru, uz), n > 3 ? 11 : 15).map((s, j) => `<tspan x="0" y="${low ? 64 + j * 12 : 146 + j * 14}">${s}</tspan>`).join("")}</text>
+        <g class="stamp" style="--sx:${(164 / n - (low ? 12 : 15)).toFixed(1)}px;--sy:${low ? 14 : 53}px;--sk:${low ? .8 : 1}"><circle r="11"/>${ok ? `<path d="M-5 .5l3.500 3.500 6-7"/>` : `<path d="M-4-4l8 8M4-4l-8 8"/>`}</g></g></g></g>`;
+    }).join("") + (low ? "" : `<text class="ttl" x="16" y="25">${ttl}</text>`);
   }
 
   // ---------- the building
@@ -156,7 +159,7 @@ const Scene = (() => {
         <g class="tree"><rect x="276" y="132" width="9" height="46"/><circle cx="280" cy="112" r="30"/><circle cx="262" cy="126" r="19"/><circle cx="300" cy="128" r="18"/></g></g>`
       : `<g data-room="${id}" transform="translate(${r.x},${r.y})"><rect class="${id === "visits" ? "out" : "wall"} w-${id}" width="360" height="200"/><rect class="${id === "visits" ? "grass" : "floor"}" y="190" width="360" height="10"/>
         <g class="dep"><g class="beds"></g><g class="men"></g></g><text class="nm" x="16" y="24">${t(r.n[0], r.n[1])}</text><text class="big" x="344" y="32" text-anchor="end"></text><text class="sub" x="16" y="41"></text><text class="key" x="344" y="46" text-anchor="end"></text><rect class="edge" width="360" height="200"/></g>`;
-    return `<rect class="sky" x="-400" y="-300" width="1520" height="1200"/><path class="roof" d="M-10 42L30 8h660l40 34z"/><g class="plus"><rect x="338" y="-4" width="44" height="34" rx="7"/><path d="M360 4v18M351 13h18"/></g>${Object.entries(ROOMS).map(room).join("")}`;
+    return `<rect class="sky" x="-1400" y="-500" width="3520" height="1700"/><path class="roof" d="M-10 42L30 8h660l40 34z"/><g class="plus"><rect x="338" y="-4" width="44" height="34" rx="7"/><path d="M360 4v18M351 13h18"/></g>${Object.entries(ROOMS).map(room).join("")}`;
   }
 
   function camera(to) {
@@ -167,6 +170,7 @@ const Scene = (() => {
     raf = requestAnimationFrame(tick);
   }
   const BEDS = { som: "beds_som", surg: "beds_surg", icu: "beds_icu" };                    // while the beds themselves are asked every room shows its beds, not the patients
+  const look = () => { const r = ROOMS[WHERE[cur]]; camera(r ? [r.x, r.y, 360, low ? 100 : 200] : low ? [-846, -15, 2412, 670] : [-216, -20, 1152, 640]); };
   const drawAll = f => Object.keys(draw).forEach(r => draw[r](WHERE[f] === r ? f : f.startsWith("beds_") && f !== "beds_reserve" ? BEDS[r] || "" : ""));
 
   // how often the scene of a question has been played on this phone: twice is enough, then the person starts it himself
@@ -190,8 +194,7 @@ const Scene = (() => {
     show(code, values) {
       V = values; const fresh = code !== cur || mode !== "one"; cur = code; mode = "one"; box.hidden = !WHO[code]; box.classList.remove("all");
       if (!WHO[code]) return;
-      const r = ROOMS[WHERE[code]];
-      camera(r ? [r.x, r.y, 360, 200] : [-216, -20, 1152, 640]);
+      look();
       drawAll(code);
       if (NUM(V[code])) return play(false);
       if (fresh || !box.classList.contains("telling")) { const again = seen(code) < 2; play(true, again); if (again) mark(code); }
@@ -199,6 +202,13 @@ const Scene = (() => {
     update(values) { V = values; if (mode === "all") return drawAll(""); if (!WHO[cur]) return; drawAll(cur); if (NUM(V[cur]) === box.classList.contains("telling")) play(!NUM(V[cur]), false); },
     // the whole hospital with all the answers in it: the last screen
     all(values) { V = values; mode = "all"; cur = ""; box.hidden = false; box.classList.add("all"); play(false); camera([-6, -12, 732, 654]); drawAll(""); },
+    // the keyboard is open or closed: the same picture, low or high
+    compact(on) {
+      if (on === low || !box) return;
+      low = on; box.classList.toggle("low", on); story.setAttribute("viewBox", on ? "0 0 360 100" : "0 0 360 200");
+      if (mode !== "one" || !WHO[cur]) return;
+      look(); drawAll(cur); if (box.classList.contains("telling")) play(true, false);
+    },
     hide() { if (box) box.hidden = true; mode = ""; },
   };
   return api;
