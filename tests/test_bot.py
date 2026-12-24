@@ -401,7 +401,7 @@ def test_questionnaire_in_uzbek_latin_with_clear_questions_and_limits(bot):
     assert not any("а" <= ch.lower() <= "я" for ch in q1.replace("Больница", ""))                # no Cyrillic in the questions of the Uzbek bot
     msg(bot, 700790, "40")
     q2 = last(700790)
-    assert "2-savol / 23" in q2 and "Shundan reanimasion o‘rinlar" in q2 and "1-savolga qo‘shimcha:</i> Jami o‘rinlar soni: <b>40</b>" in q2
+    assert "2-savol / 23" in q2 and "Shundan reanimatsion o‘rinlar" in q2 and "1-savolga qo‘shimcha:</i> Jami o‘rinlar soni: <b>40</b>" in q2
     SENT.clear()
     msg(bot, 700790, "50")                                                                           # more than the answer to question 1
     both = " ".join(t for c, t, m in SENT)

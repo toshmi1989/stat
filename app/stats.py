@@ -6,7 +6,7 @@ in severe condition) is taken on the latest day of the period for each facility.
 from collections import defaultdict
 from datetime import date, timedelta
 
-from . import auth
+from . import auth, q8
 from .db import all_settings, today
 
 
@@ -58,6 +58,13 @@ def facility_totals(days: dict, inds) -> dict:
 
 
 def derive(t: dict) -> dict:
+    """The calculated figures of a total. The bed load is counted by the questionnaire the reports were filled in: «ch» — the children on the somatic beds ÷ those beds with the reserve ones (q8.derive);
+    «flu» — the old one: the patients with flu ÷ the beds for flu. load_now / load_beds are the two parts of the load, whichever it is; the two are never added together."""
+    if q8.FRESH in t:
+        t.update(q8.derive(t))
+        t["basis"], t["occupancy"], t["beds_free"], t["load_now"], t["load_beds"] = "ch", t["som_load"], t["som_free"], t["som_now"], t["som_beds"]
+        return t
+    t["basis"] = "flu"
     # The load is the patients ÷ the beds of the facilities that ANSWERED about the patients: a facility that has not answered yet (it still sent the old questionnaire) has beds in the total,
     # but no patients, and would pull the percentage down.
     flu = t["beds_flu_occ"] if "beds_flu_occ" in t else t.get("beds_flu", 0)
@@ -65,6 +72,7 @@ def derive(t: dict) -> dict:
         t["beds_free"], t["occupancy"] = None, None
         return t
     occ = t["beds_occupied"]
+    t["load_now"], t["load_beds"] = occ, flu
     t["beds_free"] = t["beds_vacant"] if "beds_vacant" in t else max(flu - occ, 0)       # the free beds the facilities reported (question «free beds»), else the beds for flu minus the patients
     t["occupancy"] = round(100 * occ / flu, 1) if flu else None
     return t
@@ -189,9 +197,14 @@ def dynamics(c, user, d1: str, d2: str, metrics: list[str], region_ids: list[int
     names = {r["id"]: r["name_ru"] for r in c.execute("SELECT id, name_ru FROM regions")}
     for rid, label in scopes:
         tot = daily_totals(c, user, dates[0], dates[-1], rid, district_id, facility_id) if dates else {}
+        last = next((tot[d]["basis"] for d in reversed(dates) if d in tot), None)
         for m in metrics:
+            if m in ("occupancy", "beds_free", "load_now", "load_beds"):        # the load of the old and of the new questionnaire are different figures: one line shows only the current one
+                tot_m = {d: t for d, t in tot.items() if t["basis"] == last}
+            else:
+                tot_m = tot
             out["series"].append({"key": f"{m}:{rid or 'all'}", "metric": m, "region_id": rid, "name": label or names.get(rid, str(rid)),
-                                  "points": [(tot[d].get(m) if d in tot else None) for d in dates]})
+                                  "points": [(tot_m[d].get(m) if d in tot_m else None) for d in dates]})
     return out
 
 
@@ -201,48 +214,62 @@ def bed_balance(c, user, d1: str, d2: str, level: str = "region", parent_id=None
     rows = []
     for r in table["rows"]:
         v = r["values"]
-        rows.append({"id": r["id"], "name": r["name"], "beds_flu": v.get("beds_flu", 0), "occupied": v.get("beds_occupied", 0), "free": v.get("beds_free", 0),
-                     "occupancy": v.get("occupancy"), "state": r["level_state"], "reported": r["reported"], "facilities": r["facilities"]})
+        rows.append({"id": r["id"], "name": r["name"], "beds_flu": v.get("load_beds", v.get("beds_flu", 0)), "occupied": v.get("load_now", 0), "free": v.get("beds_free", 0), "basis": v["basis"],
+                     "icu_beds": v.get("beds_icu_ch"), "icu_now": v.get("icu_now"), "icu_load": v.get("icu_load"), "icu_free": v.get("icu_free"), "occupancy": v.get("occupancy"), "state": r["level_state"], "reported": r["reported"], "facilities": r["facilities"]})
     rows.sort(key=lambda x: (x["occupancy"] is None, -(x["occupancy"] or 0)))
     hot = []
     thr = float(st["fac_occ_warn"])
     for fid, t in aggregate(c, user, d1, d2, "facility").items():
         if t.get("occupancy") is not None and t["occupancy"] >= thr:
             f = c.execute("SELECT f.name_ru, d.name_ru AS district, r.name_ru AS region FROM facilities f JOIN districts d ON d.id=f.district_id JOIN regions r ON r.id=d.region_id WHERE f.id=?", (fid,)).fetchone()
-            hot.append({"facility_id": fid, "name": f["name_ru"], "district": f["district"], "region": f["region"], "occupancy": t["occupancy"], "free": t["beds_free"], "beds_flu": t.get("beds_flu", 0)})
+            hot.append({"facility_id": fid, "name": f["name_ru"], "district": f["district"], "region": f["region"], "occupancy": t["occupancy"], "free": t["beds_free"], "beds_flu": t.get("load_beds", 0)})
     hot.sort(key=lambda x: -x["occupancy"])
-    return {"rows": rows, "hot": hot[:50], "thresholds": {"elevated": float(st["occ_elevated"]), "critical": float(st["occ_critical"]), "facility": thr}, "d1": d1, "d2": d2}
+    new = any(r["basis"] == "ch" for r in rows)
+    return {"rows": rows, "basis": "ch" if new else "flu", "hot": hot[:50], "thresholds": {"elevated": float(st["occ_elevated"]), "critical": float(st["occ_critical"]), "facility": thr}, "d1": d1, "d2": d2}
+
+
+def _stock(v: dict):
+    """(the patients of a facility at the end of the day, the admitted of the day) by the questionnaire of the report; None where it does not say. The children: on the somatic beds and in intensive care."""
+    if q8.FRESH in v:
+        return v["som_now"] + v.get("icu_som", 0), v.get("som_new")
+    return v.get("beds_occupied"), v.get("visits_flu_inp")
 
 
 def hosp_disch(c, user, d1: str, d2: str, region_id=None, district_id=None, facility_id=None) -> dict:
-    """The days of the period: the flu hospitalised, all the discharged, the patients with flu in the hospital and the balance of the flu patients.
-    The balance is counted facility by facility, over the facilities that told the patients in the hospital on the day and the day before (like for like: the growth of the number of the reporting facilities
-    is not a growth of the patients): admitted = the flu hospitalised of the day, left = (patients the day before) + admitted - (patients on the day) — the discharged, the transferred and the dead together."""
+    """The days of the period: the admitted, all the discharged (the old questionnaire), the patients in the hospital and their balance: the flu patients of the old questionnaire, the somatic children of the new one.
+    The balance is counted facility by facility, over the facilities that told the patients in the hospital on the day and the day before in the same questionnaire (like for like: the growth of the number of
+    the reporting facilities is not a growth of the patients): left = (patients the day before) + admitted - (patients on the day) — the discharged, the transferred and the dead together."""
     dates = daterange(d1, d2)
     tot = daily_totals(c, user, d1, d2, region_id, district_id, facility_id)
     prev_day = (date.fromisoformat(d1) - timedelta(days=1)).isoformat()
     data = load(c, user, prev_day, d2, region_id, district_id, facility_id)["data"]
-    rows, prev_occ = [], None
+    rows, prev_occ, prev_basis = [], None, None
     for d in dates:
         t = tot.get(d)
         if not t:
-            rows.append({"date": d, "hosp": None, "disch": None, "diff": None, "occupied": None, "occ_change": None, "occupancy": None, "beds": None, "adm": None, "left": None, "balance": None, "n_like": 0})
+            rows.append({"date": d, "hosp": None, "disch": None, "diff": None, "occupied": None, "occ_change": None, "occupancy": None, "beds": None, "adm": None, "left": None, "balance": None, "n_like": 0, "basis": None})
             continue
-        occ = t.get("beds_occupied")
+        new = t["basis"] == "ch"
+        occ, inn = (t["som_total"], t.get("som_new")) if new else (t.get("beds_occupied"), t.get("visits_flu_inp"))
+        if prev_basis != t["basis"]:
+            prev_occ = None
         pd = (date.fromisoformat(d) - timedelta(days=1)).isoformat()
         adm = left = bal = 0
         n_like = 0
-        for days in data.values():                                      # the facilities that told the patients on both days and the hospitalised of the day
+        for days in data.values():                                      # the facilities that told the patients on both days and the admitted of the day
             a, b = days.get(pd), days.get(d)
-            if a and b and "beds_occupied" in a and "beds_occupied" in b and "visits_flu_inp" in b:
+            if not a or not b or (q8.FRESH in a) != (q8.FRESH in b) or (q8.FRESH in b) != new:
+                continue
+            (was, _), (now_, came) = _stock(a), _stock(b)
+            if was is not None and now_ is not None and came is not None:
                 n_like += 1
-                adm += b["visits_flu_inp"]
-                bal += b["visits_flu_inp"] - (b["beds_occupied"] - a["beds_occupied"])
-                left += a["beds_occupied"] + b["visits_flu_inp"] - b["beds_occupied"]
+                adm += came
+                bal += now_ - was
+                left += was + came - now_
         like = n_like > 0
-        rows.append({"date": d, "hosp": t.get("visits_flu_inp"), "disch": t.get("disch"), "diff": (t.get("visits_flu_inp", 0) - t.get("disch", 0)), "occupied": occ,
+        rows.append({"date": d, "hosp": inn, "disch": None if new else t.get("disch"), "diff": None if new else (t.get("visits_flu_inp", 0) - t.get("disch", 0)), "occupied": occ,
                      "occ_change": None if prev_occ is None or occ is None else occ - prev_occ, "occupancy": t.get("occupancy"),
-                     "beds": t.get("beds_flu_occ", t.get("beds_flu")) if occ is not None else None,       # the beds for flu of the facilities that told the occupied ones: the line the patients are compared with
-                     "adm": adm if like else None, "left": left if like else None, "balance": (adm - left) if like else None, "n_like": n_like})
-        prev_occ = occ if occ is not None else prev_occ
+                     "beds": (t["load_beds"] + t.get("beds_icu_ch", 0) if new else t.get("beds_flu_occ", t.get("beds_flu"))) if occ is not None else None,       # the beds the patients are compared with
+                     "adm": adm if like else None, "left": left if like else None, "balance": bal if like else None, "n_like": n_like, "basis": t["basis"]})
+        prev_occ, prev_basis = occ if occ is not None else prev_occ, t["basis"]
     return {"rows": rows}

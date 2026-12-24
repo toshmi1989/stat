@@ -50,6 +50,7 @@ function gaugeChart(pct, th) {
 }
 // the note of a tile: from which figures the percentage is made (lines are separated by a line break, the first one is the heading)
 function tileTip(r, th) {
+  if (kidsOn(r.values)) return kidsTip(r);
   const v = r.values, o = v.occupancy, nz = x => x == null ? "—" : num(x), L = [];
   L.push(rname(r.name) + ": " + (o == null ? T("нет данных") : num(o) + "%"));
   L.push(T("Всего коек: {a}, из них для гриппа и ОРВИ: {b}", { a: nz(v.beds_total), b: nz(v.beds_flu) }));
@@ -108,10 +109,10 @@ function flowCard(h, d) {
 
 // The window of a region (a click on a tile): the load of the beds and the three groups of figures behind it: the beds, the visits, the patients in hospital
 async function occWindow(row, d1, d2) {
-  const th = ME.thresholds, v = row.values, o = v.occupancy, has = k => v[k] != null, nz = x => x == null ? "—" : num(x);
+  const kids = kidsOn(row.values), th = ME.thresholds, v = row.values, o = v.occupancy, has = k => v[k] != null, nz = x => x == null ? "—" : num(x);
   const dm = s => s.split("-").reverse().join(".");
   const st = o == null ? "none" : o >= th.critical ? "critical" : o >= th.elevated ? "elevated" : "normal";
-  const flu = (v.beds_flu_occ ?? v.beds_flu) || 0, occ = v.beds_occupied || 0, over = Math.max(occ - flu, 0);
+  const flu = (kids ? v.load_beds : v.beds_flu_occ ?? v.beds_flu) || 0, occ = (kids ? v.load_now : v.beds_occupied) || 0, over = Math.max(occ - flu, 0);
   const share = (a, b) => b ? Math.round(1000 * a / b) / 10 : 0, w = x => clamp(x, 0, 100) + "%";
   const bar = (a, b, label) => `<div class="ow-part"><div class="ow-pl"><span>${label}</span><b>${nz(a)}</b></div><div class="ow-track"><i class="b-pri" style="width:${w(share(a, b))}"></i></div><div class="muted sm">${T("{p}% от общего числа", { p: num(share(a, b)) })}</div></div>`;
   const li = (k, label) => has(k) ? `<div class="ow-li"><span>${label}</span><b>${nz(v[k])}</b></div>` : "";
@@ -134,10 +135,10 @@ async function occWindow(row, d1, d2) {
   const html = fac => `<div class="ow">
     <div class="ow-head"><div><h2>${esc(rname(row.name))}</h2><div class="muted sm">${T("Загрузка коек")} · ${d1 === d2 ? dm(d1) : dm(d1) + " — " + dm(d2)}</div></div>
       <div class="ow-big ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${st === "none" ? "" : STATE[st]}</span></div></div>
-    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${T("больных гриппом и ОРВИ в стационаре")}</span></div><i>÷</i>
-      <div class="ow-box"><b>${nz(flu)}</b><span>${T("койки для гриппа и ОРВИ")}</span></div><i>=</i><div class="ow-box res ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${T("загрузка")}</span></div></div>
-    ${over ? `<p class="ow-warn">⚠ ${T("Больше 100%: в стационаре больных больше, чем коек, выделенных для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
-    <div class="ow-cards">${beds}${visits}${inp}</div>
+    <div class="ow-eq"><div class="ow-box"><b>${nz(occ)}</b><span>${kids ? T("детей на соматических койках") : T("больных гриппом и ОРВИ в стационаре")}</span></div><i>÷</i>
+      <div class="ow-box"><b>${nz(flu)}</b><span>${kids ? T("соматических коек с резервными") : T("койки для гриппа и ОРВИ")}</span></div><i>=</i><div class="ow-box res ${st}"><b>${o == null ? "—" : num(o) + "%"}</b><span>${T("загрузка")}</span></div></div>
+    ${over ? `<p class="ow-warn">⚠ ${kids ? T("Больше 100%: детей больше, чем соматических коек (на {n}).", { n: num(over) }) : T("Больше 100%: в стационаре больных больше, чем коек, выделенных для гриппа и ОРВИ (на {n}).", { n: num(over) })}</p>` : ""}
+    <div class="ow-cards">${kids ? kidsWindow(v, { card, bar, li, nz }) : beds + visits + inp}</div>
     <details class="ow-more" open><summary>${T("Учреждения региона по загрузке")}</summary>${fac}</details>
     <div class="ow-foot"><div class="legend-dots"><span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}%", { n: th.critical })}</span></div>
       <div class="muted sm">${T("Учреждений сдали отчёт: {a} из {b}", { a: row.reported, b: row.facilities })}</div></div>
@@ -146,14 +147,14 @@ async function occWindow(row, d1, d2) {
   modal(html(`<p class="muted">…</p>`), true); wire();
   try {                                                   // the facilities of the region with the same figures
     const r = await api("/api/regions-table?" + qs({ d1, d2, level: "rfac", parent_id: row.id }));
-    const ok = x => x.values.beds_flu && x.values.occupancy != null;
+    const ok = x => x.values.load_beds && x.values.occupancy != null;
     const items = r.rows.filter(ok).sort((a, b) => b.values.occupancy - a.values.occupancy), rest = r.rows.filter(x => !ok(x)).sort((a, b) => a.name.localeCompare(b.name));
-    const why = x => !x.reported ? T("нет отчёта за период") : !x.values.beds_flu ? T("нет коек для гриппа и ОРВИ") : T("нет данных о больных");
+    const why = x => !x.reported ? T("нет отчёта за период") : !x.values.load_beds ? (kids ? T("нет детских соматических коек") : T("нет коек для гриппа и ОРВИ")) : T("нет данных о больных");
     const line = x => { const q = x.values.occupancy, c = q >= th.critical ? "critical" : q >= th.elevated ? "elevated" : "normal";
-      return `<div class="ow-row f"><span title="${esc(x.name)}">${esc(x.name)}</span><div class="ow-track"><i class="b-${c}" style="width:${w(q)}"></i></div><b>${num(q)}%</b><em>${nz(x.values.beds_occupied)} / ${nz(x.values.beds_flu)}</em></div>`; };
+      return `<div class="ow-row f"><span title="${esc(x.name)}">${esc(x.name)}</span><div class="ow-track"><i class="b-${c}" style="width:${w(q)}"></i></div><b>${num(q)}%</b><em>${nz(x.values.load_now)} / ${nz(x.values.load_beds)}</em></div>`; };
     const none = x => `<div class="ow-row f none"><span title="${esc(x.name)}">${esc(x.name)}</span><em>${esc(why(x))}</em></div>`;
     const fac = r.rows.length ? `<div class="ow-bars">${items.map(line).join("")}${rest.map(none).join("")}</div>
-      <p class="muted sm">${T("Все учреждения региона: {a}, из них с данными о загрузке: {b}. Справа: больных в стационаре / койки для гриппа и ОРВИ.", { a: r.rows.length, b: items.length })}</p>` : `<p class="muted sm">${T("В регионе нет учреждений")}</p>`;
+      <p class="muted sm">${kids ? T("Все учреждения региона: {a}, из них с данными о загрузке: {b}. Справа: дети на соматических койках / соматические койки.", { a: r.rows.length, b: items.length }) : T("Все учреждения региона: {a}, из них с данными о загрузке: {b}. Справа: больных в стационаре / койки для гриппа и ОРВИ.", { a: r.rows.length, b: items.length })}</p>` : `<p class="muted sm">${T("В регионе нет учреждений")}</p>`;
     if (!$("#ow-x")) return;                                // closed while loading
     modal(html(fac), true); wire();
   } catch (e) { /* the window stays without the list */ }

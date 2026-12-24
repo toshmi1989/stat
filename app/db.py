@@ -421,6 +421,7 @@ def init_db() -> None:
         occupied_unbounded_v4(c)
         occupied_back_v1(c)
         questionnaire_v7(c)
+        questionnaire_v8(c)
         if not c.execute("SELECT 1 FROM settings WHERE key='default_lang_uz_v1'").fetchone():     # one time: a database made earlier still has the old default
             c.execute("UPDATE settings SET value='uz' WHERE key='default_lang'")
             c.execute("INSERT INTO settings(key, value) VALUES ('default_lang_uz_v1', ?)", (now(),))
@@ -552,6 +553,33 @@ def questionnaire_v7(c) -> None:
     for i, (kind, expr, ru, uz) in enumerate(Q7_RULES, 1):
         c.execute("INSERT INTO rules(kind, expr, message_ru, message_uz, sort, core) VALUES (?,?,?,?,?,1)", (kind, expr, ru, lat(uz), i))
     c.execute("INSERT INTO settings(key, value) VALUES ('questionnaire_v7', ?)", (now(),))
+
+
+def questionnaire_v8(c) -> None:
+    """One time: the questionnaire about yesterday (see q8.py): the beds once and 15 daily questions. The old questions are switched off, not deleted, and the old reports stay as they are;
+    the codes whose meaning is the same (all the beds, the intensive care beds, the visits, the visits with flu) go on. The deadline becomes 10:00 of the next day. The reports that are already in
+    for today (the old questionnaire asked about today) are returned: tomorrow morning they are asked again, about the whole day."""
+    from . import q8
+    if c.execute("SELECT 1 FROM settings WHERE key='questionnaire_v8'").fetchone():
+        return
+    marks = ",".join("?" * len(q8.CODES))
+    c.execute(f"UPDATE indicators SET active=0, sort=900 WHERE core=1 AND code NOT IN ({marks})", q8.CODES)
+    c.execute(f"UPDATE indicators SET sort=sort+100 WHERE core=0 AND active=1 AND sort<900 AND code NOT IN ({marks})", q8.CODES)       # the questions added on the site stay, after the new ones
+    for i, (code, grp, parent, agg, ru, uz, sru, suz, yru, nru, yuz, nuz) in enumerate(q8.Q8, 1):
+        hru, huz = q8.hint(yru, nru), lat(q8.hint(yuz, nuz))
+        if c.execute("SELECT 1 FROM indicators WHERE code=?", (code,)).fetchone():
+            c.execute("UPDATE indicators SET grp=?, name_ru=?, name_uz=?, hint_ru=?, hint_uz=?, short_ru=?, short_uz=?, agg=?, sort=?, active=1, core=1, required=1, parent_code=? WHERE code=?",
+                      (grp, ru, lat(uz), hru, huz, sru, suz, agg, i, parent, code))
+        else:
+            c.execute("INSERT INTO indicators(code, grp, name_ru, name_uz, hint_ru, hint_uz, short_ru, short_uz, agg, sort, core, required, parent_code) VALUES (?,?,?,?,?,?,?,?,?,?,1,1,?)",
+                      (code, grp, ru, lat(uz), hru, huz, sru, suz, agg, i, parent))
+    c.execute("DELETE FROM rules WHERE core=1")
+    for i, (kind, expr, ru, uz) in enumerate(q8.Q8_RULES, 1):
+        c.execute("INSERT INTO rules(kind, expr, message_ru, message_uz, sort, core) VALUES (?,?,?,?,?,1)", (kind, expr, ru, lat(uz), i))
+    for k, v in q8.SETTINGS_V8.items():
+        c.execute("INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+    c.execute("UPDATE reports SET status='returned', return_reason=?, updated_at=? WHERE report_date>=? AND status!='returned'", (q8.RETURN_REASON, now(), today().isoformat()))
+    c.execute("INSERT INTO settings(key, value) VALUES ('questionnaire_v8', ?)", (now(),))
 
 
 # the heads of the regional health departments (ССБ), as the administrator gave them: the region (as written in the list), the full name, the phones

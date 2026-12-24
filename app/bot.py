@@ -7,7 +7,7 @@ import re
 from datetime import date, timedelta
 
 from .translit import lat
-from . import ems, messages as msgs, people, reports, rules, tg
+from . import ems, messages as msgs, people, q8, reports, rules, tg
 from .db import all_settings, connect, now, now_dt, today, tx
 
 T = {
@@ -173,6 +173,8 @@ T["uz"].update({
 
 T["ru"].update({
     "pick_date": "📅 <b>За какую дату</b> отправляете сводку?\nНажмите кнопку «Сегодня» или напишите дату, например <b>15.11</b> или <b>14.11.2026</b>.",
+    "yday_btn": "📅 Вчера, {d}", "yday_btn_sent": "✏️ Вчера, {d} (уже отправлена)", "pick_yday": "📅 Сводка сдаётся <b>за вчерашний день</b>, 00:00–24:00.\nНажмите кнопку «Вчера» или напишите дату, например <b>15.11</b>.",
+    "beds_kept": "🛏 <b>Койки взяты из отчёта за {date}</b>, спрашивать их не буду:\n{items}\n\nЕсли что-то изменилось, исправьте в конце, перед отправкой.",
     "today_btn": "📅 Сегодня, {d}", "today_btn_sent": "✏️ Сегодня, {d} (уже отправлена)", "ask_date": "Напишите дату: <b>15.11</b> или <b>14.11.2026</b>.",
     "form_head": "📝 <b>{fac}</b> · {date}\n\n<b>Вопрос {i} из {n}</b>  {bar}\n\n<b>{name}</b>", "form_hint": "Введите число (0 или больше).{old}",
     "q_howto": "Напишите число цифрами, например 25. Если таких нет, напишите 0.", "q_placeholder": "Число, например 25 (0, если нет)", "q_limit": "Не больше <b>{v}</b> (вопрос {n})", "q_old": "Текущее значение: <b>{old}</b>",
@@ -183,6 +185,8 @@ T["ru"].update({
 })
 T["uz"].update({
     "pick_date": "📅 Маълумотни <b>қайси санага</b> юборасиз?\n«Бугун» тугмасини босинг ёки санани ёзинг, масалан <b>15.11</b> ёки <b>14.11.2026</b>.",
+    "yday_btn": "📅 Кеча, {d}", "yday_btn_sent": "✏️ Кеча, {d} (юборилган)", "pick_yday": "📅 Ҳисобот <b>кечаги кун учун</b> топширилади, 00:00–24:00.\n«Кеча» тугмасини босинг ёки санани ёзинг, масалан <b>15.11</b>.",
+    "beds_kept": "🛏 <b>Ўринлар {date} даги ҳисоботдан олинди</b>, улар сўралмайди:\n{items}\n\nБирор нарса ўзгарган бўлса, охирида, юборишдан олдин тузатинг.",
     "today_btn": "📅 Бугун, {d}", "today_btn_sent": "✏️ Бугун, {d} (юборилган)", "ask_date": "Санани ёзинг: <b>15.11</b> ёки <b>14.11.2026</b>.",
     "form_head": "📝 <b>{fac}</b> · {date}\n\n<b>{i}-savol / {n}</b>  {bar}\n\n<b>{name}</b>", "form_hint": "Son kiriting (0 yoki undan ko‘p).{old}",
     "q_howto": "Sonni raqamlar bilan yozing, masalan 25. Agar bunday bemor bo‘lmasa, 0 yozing.", "q_placeholder": "Son, masalan 25 (yo‘q bo‘lsa 0)", "q_limit": "Ko‘pi bilan <b>{v}</b> ({n}-savol)", "q_old": "Hozirgi qiymat: <b>{old}</b>",
@@ -499,8 +503,8 @@ def status_blocks(c, user, lang: str) -> list[str]:
     st = all_settings(c)
     facs = reports.user_facilities(c, user["tg_id"])
     regs = reports.user_regions(c, user["tg_id"])
-    dates = [today()]
-    ref = dates[0]
+    dates = [reports.due_day(st)]
+    ref = today()
     rel = {0: t(lang, "rel_today"), 1: t(lang, "rel_yday")}
     blocks = [t(lang, "st_title")]
     covered = set()
@@ -575,7 +579,7 @@ def show_history(c, user, chat, has) -> None:
 
 # ---------------------------------------------------------------- the daily report form
 def indicator_list(c) -> list:
-    return c.execute("SELECT code, name_ru, name_uz, hint_ru, hint_uz, required, parent_code FROM indicators WHERE active=1 ORDER BY sort").fetchall()
+    return c.execute("SELECT code, name_ru, name_uz, short_ru, short_uz, hint_ru, hint_uz, required, parent_code, agg FROM indicators WHERE active=1 ORDER BY sort").fetchall()
 
 
 def begin_submit(c, user, chat, has) -> None:
@@ -861,11 +865,12 @@ def pick_facility(c, user, chat, fid: int, message_id=None) -> None:
         return tg.send(chat, t(lang, "fail", msg="У вас нет прав отправлять отчёт за это учреждение"))
     reports.pin(c, user["tg_id"], fid)                                  # the facility the person picked becomes «theirs»: the reminders come for it
     f = reports.facility_info(c, fid)
-    now_d = today()
-    sent_today = reports.find(c, fid, now_d.isoformat()) is not None
-    label = t(lang, "today_btn_sent" if sent_today else "today_btn", d=now_d.strftime("%d.%m"))
+    now_d = reports.due_day(all_settings(c))                             # today, or yesterday when the reports are collected the next morning
+    rep = reports.find(c, fid, now_d.isoformat())
+    sent = rep is not None and rep["status"] != "returned"
+    label = t(lang, ("today_btn" if now_d == today() else "yday_btn") + ("_sent" if sent else ""), d=now_d.strftime("%d.%m"))
     set_state(c, user["tg_id"], "pick_date_text", {"fid": fid})        # a typed date is understood too
-    tg.send(chat, f"🏥 <b>{esc(nm(f, lang))}</b>\n\n" + t(lang, "pick_date"), ik([[btn(label, f"sd:{fid}:{now_d.isoformat()}")]]))
+    tg.send(chat, f"🏥 <b>{esc(nm(f, lang))}</b>\n\n" + t(lang, "pick_date" if now_d == today() else "pick_yday"), ik([[btn(label, f"sd:{fid}:{now_d.isoformat()}")]]))
 
 
 def pick_date(c, user, chat, fid: int, d: str) -> None:
@@ -881,10 +886,15 @@ def pick_date(c, user, chat, fid: int, d: str) -> None:
     if rep:
         if not reports.user_can_edit(rep, st):
             return tg.send(chat, t(lang, "exists_locked", date=d, sent=rep["submitted_at"][:16]), main_kb(lang, True))
-        values = reports.values_of(c, rep["id"])
+        values = reports.answers_of(c, rep)
         note = t(lang, "returned", why=esc(rep["return_reason"])) if rep["status"] == "returned" else t(lang, "exists_edit", date=d, ver=rep["version"])
         tg.send(chat, note)
     codes = [i["code"] for i in indicator_list(c)]
+    beds, since = q8.passport(c, fid, d)
+    if beds and not rep and since[:7] == d[:7] and all(k in codes for k in q8.PASSPORT):      # the beds are asked once; they are looked at again with the first report of a month
+        values.update(beds)
+        codes = [k for k in codes if k not in q8.PASSPORT]
+        tg.send(chat, t(lang, "beds_kept", date=f"{since[8:10]}.{since[5:7]}", items="\n".join(f"• {esc(short_nm(i, lang))}: <b>{beds[i['code']]}</b>" for i in indicator_list(c) if i["code"] in beds)))
     set_state(c, user["tg_id"], "form", {"fid": fid, "date": d, "codes": codes, "idx": 0, "values": dict(values), "orig": dict(values) if rep else None, "fix": bool(rep)})
     ask(c, user, chat, get_state(c, user["tg_id"])["data"])
 
@@ -913,16 +923,22 @@ def note_on(c) -> bool:
     return all_settings(c)["note_enabled"] == "1"
 
 
+def short_nm(ind, lang: str) -> str:
+    """The short name of a question of the new questionnaire (its questions are whole sentences), the full one of the old and of the added ones."""
+    s = (lat(ind["short_uz"]) if lang == "uz" else ind["short_ru"]) if ind["code"] in q8.CODES else ""
+    return s if s and nm(ind, lang).rstrip().endswith("?") else nm(ind, lang)
+
+
 def question_text(c, lang: str, fac: str, date: str, i: int, n: int, ind, old=None, bound=None, parent=None) -> str:
     """The message of one question: where we are, the question, what it adds to («of them»: the question and its answer), its hint (when the hints are on), a limit when one applies
     and is not the same as that, the current value when there is one."""
     bar = "▰" * (i + 1) + "▱" * (n - i - 1)
-    text = t(lang, "form_head", fac=fac, date=date, i=i + 1, n=n, bar=bar, name=esc(nm(ind, lang)))
+    text = t(lang, "form_head", fac=fac, date=date, i=i + 1, n=n, bar=bar, name=esc(q8.when(nm(ind, lang), date, lang, today())))
     if parent:
         text += "\n\n" + t(lang, "q_parent", n=parent[0], name=esc(parent[1]), v=parent[2])
     hint = (lat(ind["hint_uz"]) if lang == "uz" else ind["hint_ru"]) if all_settings(c)["q_hints"] == "1" else ""
     if hint:
-        text += ("\n" if parent else "\n\n") + "<i>" + esc(hint) + "</i>"
+        text += ("\n" if parent else "\n\n") + "\n".join("<i>" + esc(x) + "</i>" for x in hint.split("\n"))
     if bound and not (parent and bound[1] == parent[0]):
         text += "\n\n" + t(lang, "q_limit", n=bound[1], v=bound[0])
     if old is not None:
@@ -955,9 +971,9 @@ def questionnaire_preview(c, lang: str) -> dict:
         if ind["parent_code"] in codes and codes.index(ind["parent_code"]) < k:
             prow = next(x for x in inds if x["code"] == ind["parent_code"])
             par = (codes.index(ind["parent_code"]) + 1, nm(prow, lang), "…")
-        items.append({"code": ind["code"], "parent": ind["parent_code"], "text": question_text(c, lang, t(lang, "preview_fac"), today().isoformat(), k, n, ind, None, bound, par), "required": bool(ind["required"])})
+        items.append({"code": ind["code"], "parent": ind["parent_code"], "text": question_text(c, lang, t(lang, "preview_fac"), reports.due_day(all_settings(c)).isoformat(), k, n, ind, None, bound, par), "required": bool(ind["required"])})
     if last:
-        items.append({"code": "__note", "text": t(lang, "note_q", fac=t(lang, "preview_fac"), date=today().isoformat(), i=n, n=n, bar="▰" * n), "required": False})
+        items.append({"code": "__note", "text": t(lang, "note_q", fac=t(lang, "preview_fac"), date=reports.due_day(all_settings(c)).isoformat(), i=n, n=n, bar="▰" * n), "required": False})
     return {"items": items, "lang": lang, "n": n}
 
 
@@ -976,13 +992,32 @@ def ask(c, user, chat, data: dict) -> None:
     tg.send(chat, text, {"keyboard": rows, "resize_keyboard": True, "input_field_placeholder": t(lang, "q_placeholder")})
 
 
+def fill_zeros(c, values: dict) -> set:
+    """The questions that have nothing to ask (no beds — nobody lies on them; nobody lies — nobody is severe) get 0; returns their codes."""
+    inds = indicator_list(c)
+    active, out = {i["code"] for i in inds}, set()
+    for i in inds:
+        if q8.FRESH in active and q8.is_zero(i["code"], i["parent_code"], values, active):
+            values[i["code"]] = 0
+            out.add(i["code"])
+    return out
+
+
+def step_from(c, data: dict, idx: int, step: int) -> int:
+    """The next question to ask from this place on: the ones that are 0 anyway are passed over (forwards and backwards)."""
+    skip = fill_zeros(c, data["values"])
+    while 0 < idx < len(data["codes"]) and data["codes"][idx] in skip:
+        idx += step
+    return idx
+
+
 def form_input(c, user, chat, st: dict, text: str, has: bool) -> None:
     lang, tid, data = user["lang"], user["tg_id"], st["data"]
     if st["state"] in ("note", "note_text") or (st["state"] == "edit_field" and data.get("edit_code") == "__note"):
         return note_input(c, user, chat, st, text)
     if text == t(lang, "back") and st["state"] == "form":
         if data["idx"] > 0:
-            data["idx"] -= 1
+            data["idx"] = step_from(c, data, data["idx"] - 1, -1)
             set_state(c, tid, "form", data)
             return ask(c, user, chat, data)
         return
@@ -1004,7 +1039,7 @@ def form_input(c, user, chat, st: dict, text: str, has: bool) -> None:
     if s is not None:
         data["values"][code] = int(s)
     if st["state"] == "form":
-        data["idx"] += 1
+        data["idx"] = step_from(c, data, data["idx"] + 1, 1)
         if data["idx"] < len(data["codes"]):
             set_state(c, tid, "form", data)
             return ask(c, user, chat, data)
@@ -1013,6 +1048,7 @@ def form_input(c, user, chat, st: dict, text: str, has: bool) -> None:
             return preview(c, user, chat, data)
         set_state(c, tid, "note", data)                         # the last question: an optional confidential message for the Ministry
         return ask_note(c, user, chat, data)
+    fill_zeros(c, data["values"])
     set_state(c, tid, "preview", data)
     preview(c, user, chat, data)
 
@@ -1264,9 +1300,9 @@ def preview(c, user, chat, data: dict, message_id=None) -> None:
         new, old = data["values"].get(i["code"]), (orig or {}).get(i["code"])
         if orig is not None and new != old:
             changed += 1
-            out.append(f"✏️ {k}. {esc(nm(i, lang))}: {old if old is not None else '—'} → <b>{new if new is not None else '—'}</b>")
+            out.append(f"✏️ {k}. {esc(short_nm(i, lang))}: {old if old is not None else '—'} → <b>{new if new is not None else '—'}</b>")
         else:
-            out.append(f"{k}. {esc(nm(i, lang))}: <b>{new if new is not None else '—'}</b>")
+            out.append(f"{k}. {esc(short_nm(i, lang))}: <b>{new if new is not None else '—'}</b>")
     if note_on(c) or data.get("note"):
         out.append(t(lang, "pv_note", text=esc(data["note"][:200] + ("…" if len(data["note"]) > 200 else ""))) if data.get("note") else t(lang, "pv_nonote"))
     res = rules.validate(c, data["values"], lang, data["fid"], data["date"])
@@ -1386,7 +1422,7 @@ def _callback_body(c, user, lang, has, chat, msg, data) -> None:
     if k == "ch":
         inds = indicator_list(c)
         set_state(c, user["tg_id"], "edit_pick", d)
-        return tg.send(chat, t(lang, "pick_field"), ik([[btn(f"{k}. {nm(i, lang)[:44]}: {d['values'].get(i['code'], '—')}", f"ef:{i['code']}")] for k, i in enumerate(inds, 1)] + ([[btn(t(lang, "note_btn"), "ef:__note")]] if note_on(c) else [])))
+        return tg.send(chat, t(lang, "pick_field"), ik([[btn(f"{k}. {short_nm(i, lang)[:44]}: {d['values'].get(i['code'], '—')}", f"ef:{i['code']}")] for k, i in enumerate(inds, 1)] + ([[btn(t(lang, "note_btn"), "ef:__note")]] if note_on(c) else [])))
     if k == "ef" and p[1] == "__note":
         d["edit_code"] = "__note"
         set_state(c, user["tg_id"], "edit_field", d)

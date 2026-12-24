@@ -87,7 +87,7 @@ def return_old_form(d: str | None, apply: bool = False, conflicts_only: bool = F
 
 
 def demo() -> int:
-    """Test data: 3 facilities per region and 14 days of growing figures. Only for trying the system out."""
+    """Test data: 3 facilities per region and 14 days of growing figures in the questionnaire about yesterday. Only for trying the system out."""
     import random
     from datetime import date, timedelta
 
@@ -106,23 +106,23 @@ def demo() -> int:
             for k in range(1, 4):
                 fids.append(c.execute("INSERT INTO facilities(district_id, name_ru, name_uz, created_at) VALUES (?,?,?,datetime('now'))", (did, f"Больница №{k}", f"{k}-son shifoxona")).lastrowid)
         for i, fid in enumerate(fids):
-            beds = rnd.randint(20, 80)
-            occ = int(beds * rnd.uniform(.3, .7))
+            total, som, surg = rnd.randint(150, 400), rnd.randint(30, 90), rnd.choice([0, 15, 25, 40])
+            icu_ch = rnd.choice([0, 6, 10, 16])
+            beds = {"beds_total": total, "beds_som": som, "beds_surg": surg, "beds_icu": icu_ch + rnd.randint(4, 12), "beds_icu_ch": icu_ch}
+            now_ = int(som * rnd.uniform(.5, .8))
             for day in range(14, 0, -1):
                 d = (today() - timedelta(days=day)).isoformat()
-                if rnd.random() < .1:
+                if rnd.random() < .06:
                     continue
-                visits = int(30 + (14 - day) * rnd.uniform(1, 3) + rnd.randint(0, 15))
-                flu = visits // 2
-                inp, disch = min(flu, rnd.randint(2, 10)), rnd.randint(2, 9)
-                occ = max(0, min(int(beds * 1.3), occ + inp - disch))                       # the patients in hospital now: yesterday's plus the admitted minus the discharged
-                extreme, severe, moderate = occ // 12, occ // 5, occ // 3
-                reports.admin_save(c, fid, d, {"beds_total": beds * 3, "beds_icu": beds // 10, "beds_flu": beds, "beds_children": beds // 4,
-                                               "visits": visits, "visits_flu": flu, "visits_flu_amb": flu - inp, "visits_flu_inp": inp, "visits_inp_pregnant": min(1, inp // 3), "visits_inp_children": min(inp, inp // 3 + 1),
-                                               "beds_occupied": occ, "extreme": extreme, "extreme_pregnant": 0, "extreme_children": min(1, extreme),
-                                               "severe": severe, "severe_pregnant": min(1, severe // 3), "severe_children": min(severe, severe // 3 + 1),
-                                               "moderate": moderate, "moderate_pregnant": min(1, moderate // 3), "moderate_children": min(moderate, moderate // 3 + 1),
-                                               "disch": disch, "beds_vacant": max(beds - occ, 0)}, "демо", by)
+                visits = int(80 + (14 - day) * rnd.uniform(2, 6) + rnd.randint(0, 40))
+                kids = int(visits * rnd.uniform(.35, .55))
+                new = min(kids, rnd.randint(4, 14))
+                now_ = max(3, min(int(som * 1.25), now_ + new - rnd.randint(3, 11)))                      # yesterday's children plus the admitted minus the ones who left
+                icu = min(icu_ch, rnd.randint(0, icu_ch)) if icu_ch else 0
+                preg = rnd.randint(0, 9)
+                reports.admin_save(c, fid, d, {**beds, "visits": visits, "visits_flu": int(visits * rnd.uniform(.2, .4)), "visits_som": kids, "beds_reserve": max(0, now_ - som + rnd.randint(-3, 5)), "som_new": new, "som_now": now_,
+                                               "som_severe": now_ // 8, "som_extreme": 1 if rnd.random() < .12 else 0, "surg_now": int(surg * rnd.uniform(.3, .9)), "icu_now": icu, "icu_som": icu * 2 // 3,
+                                               "preg_new": min(preg, rnd.randint(0, 3)), "preg_now": preg, "preg_severe": preg // 4, "preg_extreme": 1 if preg > 7 else 0}, "демо", by)
     print("Добавлено учреждений:", len(fids))
     return 0
 

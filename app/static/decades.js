@@ -22,6 +22,9 @@ function decRing(o, big) {
   return `<div class="dc-ring ${big ? "big" : ""}" style="--p:${o == null ? 0 : Math.min(o, 100)}%;--c:${col}"><b>${o == null ? "—" : num(Math.round(o)) + "%"}</b></div>`;
 }
 
+// the second figure of the decades: the admitted of the questionnaire the last days were collected by (the children, or everybody with flu)
+const decAdm = rows => rows.some(r => r.basis === "ch") ? "som_new" : "visits_flu_inp", decKids = rows => decAdm(rows) === "som_new";
+const decBeds = rows => decKids(rows) ? T("Соматических коек") : T("Коек для гриппа и ОРВИ"), decIn = rows => decKids(rows) ? T("Поступили дети") : T("Госпитализации");
 const decNoData = () => `<div class="dc-nd">${T("Не хватает данных")}</div>`;
 function decTiles(rows, fits) {
   const next = rows.find(r => r.forecast), acts = rows.filter(r => !r.forecast), lastFull = [...acts].reverse().find(r => r.complete) || acts[acts.length - 1];
@@ -40,8 +43,8 @@ function decTiles(rows, fits) {
     : `<div class="dc-tile"><div class="dc-ic">🛏</div><div class="dc-t">${T("Загрузка коек")}</div>
       <div class="dc-ringrow">${decRing(o, true)}<div><div class="dc-s">${esc(decLabel(next))} · ${T("прогноз")}${next.occupancy_low != null ? ` · ${num(next.occupancy_low)}–${num(next.occupancy_high)}%` : ""}</div>
       <div class="dc-c">${dp != null ? `<span class="dc-d ${dp > 3 ? "up" : dp < -3 ? "down" : "flat"}">${dp > 0 ? "▲ +" : dp < 0 ? "▼ " : "● "}${num(dp)} ${T("п.п.")}</span>` : ""}</div>
-      <div class="muted sm">${next.beds_occupied != null ? T("занято ≈ {a} из {b} коек для гриппа и ОРВИ", { a: num(next.beds_occupied), b: num(next.beds_flu) }) : ""}</div></div></div></div>`;
-  return `<div class="dc-tiles">${tile("🩺", T("Обращения: грипп и ОРВИ"), "visits_flu")}${tile("🏥", T("Госпитализации: грипп и ОРВИ"), "visits_flu_inp")}${occ}</div>`;
+      <div class="muted sm">${next.beds_occupied != null ? (decKids(rows) ? T("занято ≈ {a} из {b} соматических коек", { a: num(next.beds_occupied), b: num(next.beds_flu) }) : T("занято ≈ {a} из {b} коек для гриппа и ОРВИ", { a: num(next.beds_occupied), b: num(next.beds_flu) })) : ""}</div></div></div></div>`;
+  return `<div class="dc-tiles">${tile("🩺", T("Обращения: грипп и ОРВИ"), "visits_flu")}${tile("🏥", decKids(rows) ? T("Поступили дети (соматика)") : T("Госпитализации: грипп и ОРВИ"), decAdm(rows))}${occ}</div>`;
 }
 
 function decMonthCards(rows) {                             // the last decades with facts and the next ones: the facts, then the forecast
@@ -53,7 +56,7 @@ function decMonthCards(rows) {                             // the last decades w
     return `<div class="dc-m ${r.forecast ? "fc" : r.complete ? "" : "part"}"><div class="dc-mh"><b>${esc(decLabel(r))}</b><span class="dc-badge ${r.forecast ? "fc" : r.complete ? "fact" : "part"}">${r.forecast ? T("прогноз") : r.complete ? T("факт") : T("идёт")}</span></div>
       <div class="muted sm">${esc(decMonthTitle(r))}${r.partial ? ` · ${T("факт за {a} из {b} дн., остальное — прогноз", { a: r.days, b: r.len })}` : ""}</div>
       <div class="dc-mv"><span>${T("Обращения")}</span><b>${r.visits_flu == null ? "—" : num(r.visits_flu)}</b>${decArrow(chg)}</div>
-      ${line(T("Госпитализации"), r.visits_flu_inp)}${line(T("Коек для гриппа и ОРВИ"), r.beds_flu)}
+      ${line(decIn(rows), r[decAdm(rows)])}${line(decBeds(rows), r.beds_flu)}
       <div class="dc-mo">${decRing(r.occupancy)}<div><div class="muted sm">${T("Загрузка")}</div><span class="pill ${st === "none" ? "" : st}">${st === "none" ? "—" : STATE[st]}</span></div></div></div>`;
   }).join('<div class="dc-arrow">›</div>')}</div>`;
 }
@@ -82,26 +85,29 @@ function decChart(rows, key, fits) {
 
 function decTable(rows) {
   const cell = (r, k) => r[k] == null ? "—" : num(r[k]) + (r[k + "_low"] != null ? `<div class="muted sm">${num(r[k + "_low"])}–${num(r[k + "_high"])}</div>` : "");
-  return `<div class="scroll-x"><table class="dc-tab"><tr><th>${T("Декада")}</th><th>${T("Статус")}</th><th class="n">${T("Обращения")}</th><th class="n">${T("Госпитализации")}</th><th class="n">${T("Коек для гриппа и ОРВИ")}</th><th class="n">${T("Занято")}</th><th class="n">${T("Загрузка")}</th><th class="n">${T("Охват, %")}</th></tr>
+  return `<div class="scroll-x"><table class="dc-tab"><tr><th>${T("Декада")}</th><th>${T("Статус")}</th><th class="n">${T("Обращения")}</th><th class="n">${decIn(rows)}</th><th class="n">${decBeds(rows)}</th><th class="n">${T("Занято")}</th><th class="n">${T("Загрузка")}</th><th class="n">${T("Охват, %")}</th></tr>
     ${rows.map(r => { const st = decState(r.occupancy); return `<tr class="${r.forecast ? "fc" : ""}"><td><b>${esc(decMonthTitle(r))}</b><div class="muted sm">${esc(decDays(r))}</div></td>
       <td><span class="dc-badge ${r.forecast ? "fc" : r.complete ? "fact" : "part"}">${r.forecast ? T("прогноз") : r.complete ? T("факт") : T("идёт")}</span></td>
-      <td class="n">${cell(r, "visits_flu")}</td><td class="n">${cell(r, "visits_flu_inp")}</td><td class="n">${num(r.beds_flu)}</td><td class="n">${num(r.beds_occupied)}</td>
+      <td class="n">${cell(r, "visits_flu")}</td><td class="n">${cell(r, decAdm(rows))}</td><td class="n">${num(r.beds_flu)}</td><td class="n">${num(r.beds_occupied)}</td>
       <td class="n">${r.occupancy == null ? "—" : `<span class="pill ${st === "none" ? "" : st}">${num(r.occupancy)}%</span>`}${r.occupancy_low != null ? `<div class="muted sm">${num(r.occupancy_low)}–${num(r.occupancy_high)}%</div>` : ""}</td>
       <td class="n">${r.coverage == null ? "—" : num(r.coverage)}</td></tr>`; }).join("")}</table></div>`;
 }
 
+// the decades before the questionnaire was changed keep their visits, but not their load: it was counted from other beds and other patients
+const decClean = rows => decKids(rows) ? rows.map(r => r.basis === "flu" ? { ...r, occupancy: null, beds_flu: null, beds_occupied: null } : r) : rows;
 function decadesCard(fc, xlsxHref) {
+  fc.rows = decClean(fc.rows || []);
   const head = `<div class="dc-hero"><div><h2>🔮 ${T("Прогноз по декадам")}</h2><p class="muted sm" style="margin:2px 0 0">${T("Декада — 10 дней месяца: 1–10, 11–20 и 21–конец.")}</p></div>
     <div class="dc-side">${fc.ok ? `<div class="dc-rel ${fc.reliability}" title="${esc(T("Надёжность зависит от числа дней с данными и от того, насколько ровно идёт тренд"))}"><span>${T("Надёжность прогноза")}</span><b>${decRelText(fc.reliability)}</b><i><u></u><u></u><u></u></i></div>` : ""}
     <a class="btn" href="${xlsxHref}">📊 ${T("Скачать в Excel")}</a></div></div>`;
   if (!fc.ok) return `<div class="dc">${head}<div class="dc-empty"><div class="dc-ic">🔮</div><b>${T("Не хватает данных для прогноза")}</b></div></div>`;
   const acts = fc.rows.filter(r => !r.forecast), chartRows = acts.slice(-9).concat(fc.rows.filter(r => r.forecast));
   const body = `${decTiles(fc.rows, fc.fits)}<h3 class="dc-h">${T("Декады: факт и прогноз")}</h3>${decMonthCards(fc.rows)}
-      <div class="row dc-sw"><h3 class="dc-h" style="margin:0">${T("Все декады")}</h3><div class="seg" id="dc-k"><button data-k="visits_flu" class="on">${T("Обращения")}</button><button data-k="visits_flu_inp">${T("Госпитализации")}</button><button data-k="occupancy">${T("Загрузка, %")}</button></div></div>
+      <div class="row dc-sw"><h3 class="dc-h" style="margin:0">${T("Все декады")}</h3><div class="seg" id="dc-k"><button data-k="visits_flu" class="on">${T("Обращения")}</button><button data-k="${decAdm(fc.rows)}">${decIn(fc.rows)}</button><button data-k="occupancy">${T("Загрузка, %")}</button></div></div>
       <div id="dc-chart">${decChart(chartRows, "visits_flu", fc.fits)}</div>`;
   return `<div class="dc">${head}${body}<h3 class="dc-h">${T("Таблица по декадам")}</h3>${decTable(fc.rows)}
     <div class="infobox note dc-note"><b>${T("Как читать")}.</b> ${T("Обращения и госпитализации — суммы по дням декады по сданным отчётам; койки — на последний день декады; загрузка — среднее по дням.")} ${T("Прогноз — прямая линия по последним 14 дням, приведённым к одинаковой доле сдавших учреждений и возвращённым к сегодняшнему охвату ({c}%), продолженная на дни следующих декад. Декада, которая идёт сейчас, — это факт за прошедшие дни плюс прогноз остальных. Число коек в прогнозе не меняется. Показатель, по которому меньше 5 дней данных, не прогнозируется.", { c: num(fc.coverage_now) })}
-    ${T("Это инструмент планирования, а не эпидемиологический вывод.")}</div></div>`;
+    ${decKids(fc.rows) && fc.rows.some(r => r.basis === "flu") ? T("Загрузка прежних декад не показана: по старой анкете она считалась от других коек и других больных.") + " " : ""}${T("Это инструмент планирования, а не эпидемиологический вывод.")}</div></div>`;
 }
 function decadesWire(root, fc) {
   const box = root.querySelector("#dc-chart"); if (!box) return;

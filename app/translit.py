@@ -20,6 +20,8 @@ def lat(s) -> str:
             m = "ye"
         elif lo == "ц" and (i == 0 or not s[i - 1].isalpha()):
             m = "ts"
+        elif lo == "ц" and s[i - 1].lower() in "аеёиоуўэюяы":             # after a vowel it is «ts» (reanimatsiya, operatsiya), after a consonant «s» (aksiya)
+            m = "ts"
         else:
             m = _LOW[lo]
         if ch != lo and m:

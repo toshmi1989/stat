@@ -102,6 +102,7 @@ def test_forecast_reliability(env):
     assert o["metrics"]["visits"]["days"][0]["value"] > 30
 
 
+@pytest.mark.q8
 def test_clear_data_removes_test_reports_and_facilities(env):
     from app import cli, db
     cli.demo()

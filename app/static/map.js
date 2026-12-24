@@ -1,8 +1,11 @@
 // Map of Uzbekistan: regions pulse by the numbers the regions report. Outlines: uzmap.js (tools/build_map.py).
 const MAP_METRICS = [["occupancy", T("Загрузка коек"), "%"], ["visits", T("Обращения"), ""], ["severe", T("Тяжёлые"), ""], ["extreme", T("Крайне тяжёлые"), ""],
+  ["icu_load", T("Детская реанимация"), "%"], ["som_new", T("Поступили дети"), ""], ["som_heavy", T("Тяжёлые дети"), ""], ["som_extreme", T("Крайне тяжёлые вне реанимации"), ""],
   ["ems_orvi", "🚑 " + T("ОРВИ и температура"), ""], ["ems_hosp", "🚑 " + T("Госпитализации скорой"), ""]];
 let MAPM = "occupancy", NO_OCC = false;                       // NO_OCC: nobody reports the patients in hospital (the question is switched off): no occupancy view
-const mapMetrics = () => NO_OCC ? MAP_METRICS.filter(x => x[0] !== "occupancy") : MAP_METRICS;
+const MAP_OF = { ch: ["icu_load", "som_new", "som_heavy", "som_extreme"], flu: ["severe", "extreme"] };                 // the views that belong to one questionnaire only
+const mapMetrics = () => MAP_METRICS.filter(x => !(NO_OCC && x[0] === "occupancy") && !MAP_OF[kidsOn(null) ? "flu" : "ch"].includes(x[0]));
+const isLoad = m => m === "occupancy" || m === "icu_load";
 // The views change by themselves every 3 seconds; a view the person picks stays for a minute, then the changing goes on.
 const MAP_AUTO = { every: 3, pinSec: 60, tick: 0, pinnedUntil: 0, draw: null, timer: null };
 const mapCaption = () => { const left = Math.ceil((MAP_AUTO.pinnedUntil - Date.now()) / 1000);
@@ -27,9 +30,9 @@ function mapStates(rows, m, th) {
   return rows.map((r, i) => {
     const v = vals[i];
     if (v == null || (m.startsWith("ems_") ? r.ems_days === 0 : r.reported === 0)) return { r, v, st: "none", k: 0 };
-    if (m === "occupancy") return { r, v, st: v >= th.critical ? "critical" : v >= th.elevated ? "warning" : "normal", k: clamp(v / 100, 0, 1) };
+    if (isLoad(m)) return { r, v, st: v >= th.critical ? "critical" : v >= th.elevated ? "warning" : "normal", k: clamp(v / 100, 0, 1) };
     const k = max ? v / max : 0;
-    const st = v <= 0 ? "normal" : m === "extreme" ? "critical" : k >= 0.75 ? "critical" : k >= 0.4 ? "warning" : "normal";
+    const st = v <= 0 ? "normal" : m === "extreme" || m === "som_extreme" ? "critical" : k >= 0.75 ? "critical" : k >= 0.4 ? "warning" : "normal";
     return { r, v, st, k };
   });
 }
@@ -73,15 +76,15 @@ function mapCard() { return `<div class="card mapcard"><div class="row"><h2>${T(
   <div class="mapwrap"><div class="mapbox"><div id="map" data-keep></div><div class="maptip" id="map-tip" data-keep hidden></div></div><div class="mapside" id="map-side" data-keep></div></div><div class="legend-dots" id="map-leg" data-keep></div></div>`; }
 function bindMap(rows, th, onPick, silent) {
   const box = $("#map"); if (!box) return;
-  if (NO_OCC && MAPM === "occupancy") MAPM = "visits";
+  if (!mapMetrics().some(x => x[0] === MAPM)) MAPM = NO_OCC ? "visits" : "occupancy";
   const draw = () => {
     H($("#map-m"), true).innerHTML = mapMetrics().map(([k, l]) => `<button class="chip${k === MAPM ? " on" : ""}" data-m="${k}">${l}</button>`).join("");
     H(box, true).innerHTML = uzMap(rows, MAPM, th, F.region_id);          // patched: the map is not redrawn, only the regions that changed
     const S = mapStates(rows, MAPM, th), unit = MAP_METRICS.find(x => x[0] === MAPM)[2], hot = S.filter(s => s.st === "critical" || s.st === "warning").sort((a, b) => b.k - a.k);
     H($("#map-side"), true).innerHTML = `<h3>${T("Требуют внимания")}</h3>` + (hot.length ? hot.slice(0, 6).map(s => `<button class="mrow st-${s.st}" data-rid="${s.r.id}"><i></i><span>${esc(mapShort(s.r.name))}</span><b>${Math.round(s.v).toLocaleString(LOCALE)}${unit}</b></button>`).join("") : `<p class="muted sm">${T("Нет регионов с повышенными значениями.")}</p>`);
-    H($("#map-leg"), true).innerHTML = MAPM === "occupancy"
+    H($("#map-leg"), true).innerHTML = isLoad(MAPM)
       ? `<span><i style="background:var(--ok)"></i>${T("норма до {n}%", { n: th.elevated })}</span><span><i style="background:var(--warn)"></i>${T("повышенная до {n}%", { n: th.critical })}</span><span><i style="background:var(--bad)"></i>${T("критическая от {n}% — пульсирует", { n: th.critical })}</span><span><i style="background:var(--mut)"></i>${T("нет данных")}</span>`
-      : `<span><i style="background:var(--ok)"></i>${T("меньше 40% от лидера")}</span><span><i style="background:var(--warn)"></i>${T("40–75% от лидера")}</span><span><i style="background:var(--bad)"></i>${MAPM === "extreme" ? T("от 75% лидера и любой случай — пульсирует") : T("от 75% лидера — пульсирует")}</span><span class="muted">${T("у этого показателя нет нормы, цвет считается относительно лидера")}</span>`;
+      : `<span><i style="background:var(--ok)"></i>${T("меньше 40% от лидера")}</span><span><i style="background:var(--warn)"></i>${T("40–75% от лидера")}</span><span><i style="background:var(--bad)"></i>${MAPM === "extreme" || MAPM === "som_extreme" ? T("от 75% лидера и любой случай — пульсирует") : T("от 75% лидера — пульсирует")}</span><span class="muted">${T("у этого показателя нет нормы, цвет считается относительно лидера")}</span>`;
     $("#map-cap").textContent = mapCaption();
   };
   const tip = $("#map-tip"), find = e => e.target.closest && e.target.closest(".rg");
@@ -90,7 +93,7 @@ function bindMap(rows, th, onPick, silent) {
     const el = find(e); if (!el) { tip.hidden = true; return; }
     if (el.parentNode.lastChild !== el) el.parentNode.appendChild(el);   // lift the hovered region above its neighbours
     const s = by()[el.dataset.rid], r = s.r, b = box.getBoundingClientRect(), unit = MAP_METRICS.find(x => x[0] === MAPM)[2];
-    tip.innerHTML = `<b>${esc(rname(r.name))}</b><span>${MAP_METRICS.find(x => x[0] === MAPM)[1]}: <b>${s.v == null ? "—" : Math.round(s.v).toLocaleString(LOCALE) + unit}</b></span><span>${T("Сдали отчёт: {a} из {b}", { a: r.reported, b: r.facilities })}</span><span>${T("Обращения {v} · тяжёлые {s} · койки {o}", { v: num(r.values.visits), s: num(r.values.severe), o: r.values.occupancy == null ? "—" : r.values.occupancy + "%" })}</span>`;
+    tip.innerHTML = `<b>${esc(rname(r.name))}</b><span>${MAP_METRICS.find(x => x[0] === MAPM)[1]}: <b>${s.v == null ? "—" : Math.round(s.v).toLocaleString(LOCALE) + unit}</b></span><span>${T("Сдали отчёт: {a} из {b}", { a: r.reported, b: r.facilities })}</span><span>${T("Обращения {v} · тяжёлые {s} · койки {o}", { v: num(r.values.visits), s: num(kidsOn(null) ? r.values.som_heavy : r.values.severe), o: r.values.occupancy == null ? "—" : r.values.occupancy + "%" })}</span>`;
     tip.hidden = false; tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 230) + "px"; tip.style.top = Math.max(e.clientY - b.top - 10, 0) + "px";
   };
   box.onpointerleave = () => { tip.hidden = true; };

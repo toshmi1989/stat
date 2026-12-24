@@ -26,8 +26,13 @@ def deadline(st: dict, d: date) -> datetime:
     return datetime.combine(d + timedelta(days=int(st["deadline_day_offset"])), datetime.min.time()).replace(hour=int(hh), minute=int(mm), tzinfo=TZ)
 
 
+def due_day(st: dict, ref: date | None = None) -> date:
+    """The day the reports are collected for now: today, or yesterday when the deadline is on the next day."""
+    return (ref or today()) - timedelta(days=int(st["deadline_day_offset"]))
+
+
 def allowed_dates(st: dict, ref: date | None = None) -> list[date]:
-    ref = ref or today()
+    ref = due_day(st, ref)
     return [ref - timedelta(days=i) for i in range(0, int(st["backfill_days"]) + 1)]
 
 
@@ -115,6 +120,15 @@ def user_can_edit(rep, st: dict, ref: datetime | None = None) -> bool:
 # ---------------------------------------------------------------- reading
 def values_of(c, report_id: int) -> dict:
     return {r["code"]: r["value"] for r in c.execute("SELECT code, value FROM report_values WHERE report_id=?", (report_id,))}
+
+
+def answers_of(c, rep) -> dict:
+    """The figures of a report that is opened again in the form. One that was filled in the old questionnaire gives only the beds: its other answers were about something else."""
+    from . import q8
+    v = values_of(c, rep["id"])
+    if q8.FRESH in v or not c.execute("SELECT 1 FROM indicators WHERE code=? AND active=1", (q8.FRESH,)).fetchone():
+        return v
+    return {k: x for k, x in v.items() if k in q8.PASSPORT}
 
 
 def find(c, facility_id: int, d: str):

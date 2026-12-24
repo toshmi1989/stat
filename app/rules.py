@@ -144,7 +144,27 @@ def history_warnings(c, facility_id: int, report_date: str, values: dict, lang: 
         a, b = values.get(code), old.get(code)
         if a is not None and b and a >= 3 * b and a >= floor:
             out.append(f"{uzt} avvalgi hisobotdan 3 baravar ko‘p ({b} → {a}). Tekshiring." if uz else f"{ru} в 3 и более раз больше, чем в прошлом отчёте ({b} → {a}). Проверьте.")
+    out += fresh_warnings(c, prev["id"], report_date, values, old, uz)
     a, b = values.get("beds_total"), old.get("beds_total")
     if a is not None and b and abs(a - b) > 0.3 * b:
         out.append(f"Jami o‘rinlar soni keskin o‘zgargan ({b} → {a}). Tekshiring." if uz else f"Общее число коек резко изменилось ({b} → {a}). Проверьте.")
+    return out
+
+
+def fresh_warnings(c, prev_id: int, report_date: str, values: dict, old: dict, uz: bool) -> list[str]:
+    """The questionnaire about yesterday: the children can only grow by the admitted ones, and a report that repeats the previous one word for word was probably not filled in."""
+    from datetime import date, timedelta
+    from . import q8
+    if q8.FRESH not in values or q8.FRESH not in old:
+        return []
+    out = []
+    was = c.execute("SELECT report_date FROM reports WHERE id=?", (prev_id,)).fetchone()["report_date"]
+    if was == (date.fromisoformat(report_date) - timedelta(days=1)).isoformat() and all(k in v for k in ("som_now", "icu_som") for v in (values, old)) and "som_new" in values:
+        a, b, n = old["som_now"] + old["icu_som"], values["som_now"] + values["icu_som"], values["som_new"]
+        if b > a + n:
+            out.append(f"Somatik bolalar yangi yotqizilganlardan ko‘proq oshdi: {a} edi, {n} yotqizildi, {b} bo‘ldi. Sonlarni tekshiring." if uz else
+                       f"Соматических детей стало больше, чем поступило: было {a}, поступило {n}, стало {b}. Проверьте числа.")
+    daily = [k for k in q8.CODES if k not in q8.PASSPORT]
+    if all(k in values and values[k] == old.get(k) for k in daily) and sum(1 for k in daily if values[k]) >= 3:
+        out.append("Hisobot avvalgisi bilan butunlay bir xil. Sonlar yangilanganmi?" if uz else "Отчёт полностью совпадает с предыдущим. Числа обновлены?")
     return out
