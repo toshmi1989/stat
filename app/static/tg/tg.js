@@ -267,7 +267,7 @@
   function qHtml(q, no) {
     const v = V(q.code);
     return `<section class="q ${q.parent && has(q.parent) ? "sub" : ""}" id="f-${q.code}"><button type="button" class="qh" data-open="${q.code}"><span class="no">${no}</span><span class="nm"></span><span class="val"></span></button>
-      <div class="qb"><div class="fi"><button type="button" class="stp" data-s="-1" data-c="${q.code}" tabindex="-1" aria-label="−1">−</button><input id="i-${q.code}" data-c="${q.code}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" aria-label="${esc(when(q.name))}" value="${isNum(v) ? v : ""}" placeholder="0"><button type="button" class="stp" data-s="1" data-c="${q.code}" tabindex="-1" aria-label="+1">+</button></div>
+      <div class="qb"><div class="fi"><button type="button" class="stp" data-s="-1" data-c="${q.code}" tabindex="-1" aria-label="−1">−</button><input id="i-${q.code}" data-c="${q.code}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" aria-label="${esc(when(q.name))}" value="${isNum(v) ? v : ""}" placeholder="0"><button type="button" class="stp" data-s="1" data-c="${q.code}" tabindex="-1" aria-label="+1">+</button><button type="button" class="nx2">${T("next")} ›</button></div>
       <div class="qc"><button type="button" data-q="0">${T("zeroQ")}</button></div><div class="delta" id="d-${q.code}"></div>${ruleHtml(q)}</div></section>`;
   }
 
@@ -290,13 +290,28 @@
     S.act = code; const st = S.steps[S.step], q = byCode(code);
     st.qs.forEach(x => paintField(x.code));
     if (!q) { topEl.hidden = true; return; }
-    $("d-" + code).after($("msgs"));                 // what is wrong is said right under the number that was typed: on a small phone there is no other place that is sure to be seen
+    placeMsgs();
     Scene.show(code, S.values); paintStrip(q);
     const i = $("i-" + code), f = $("f-" + code);
     if (focus && i) i.focus({ preventScroll: true });
     if (focus && f) setTimeout(() => reveal(f), 60);
   }
-  const reveal = el => { const top = topEl.getBoundingClientRect().bottom, r = el.getBoundingClientRect(); if (r.top < top + 6 || r.top > top + 90) window.scrollBy({ top: r.top - top - 8, behavior: calm ? "auto" : "smooth" }); };   // right under the hospital: with the keyboard open there is no other room
+  // the keyboard takes half of the screen: while a number is typed on a phone the header and the dock are away and the hospital is low, so the question, the field and «next» are all seen
+  const vv = window.visualViewport, seenH = () => (vv ? vv.height : window.innerHeight), touch = matchMedia("(pointer:coarse)");
+  let fullH = seenH(), fullW = window.innerWidth, wasUp = false;
+  function keyboard() {
+    if (window.innerWidth !== fullW) { fullW = window.innerWidth; fullH = seenH(); }                       // turned on its side
+    fullH = Math.max(fullH, seenH());
+    const el = document.activeElement, typing = touch.matches && S.screen === "step" && !!el && el.matches(".q input");
+    if (!typing) wasUp = false; else if (seenH() < fullH - 120) wasUp = true;
+    const on = typing && !(wasUp && seenH() > fullH - 60);                                                 // closed by the «back» of the phone: the field is still active, but the whole screen is free again
+    const root = document.documentElement; root.style.setProperty("--vt", (on && vv ? Math.max(0, Math.round(vv.offsetTop)) : 0) + "px");      // an iPhone moves the page under the keyboard instead of making it shorter
+    if (root.classList.contains("kb") === on) return;
+    root.classList.toggle("kb", on); root.style.setProperty("--hh", headEl.offsetHeight + "px"); Scene.compact(on);
+    if (on) { const f = el.closest(".q"); requestAnimationFrame(() => reveal(f)); }
+  }
+  if (vv) { vv.addEventListener("resize", keyboard); vv.addEventListener("scroll", keyboard); } else window.addEventListener("resize", keyboard);
+  const reveal = el => { const top = topEl.getBoundingClientRect().bottom, r = el.getBoundingClientRect(); if (r.top < top + 6 || r.top > top + (document.documentElement.classList.contains("kb") ? 16 : 90)) window.scrollBy({ top: r.top - top - 8, behavior: calm ? "auto" : "smooth" }); };   // right under the hospital: with the keyboard open there is no other room
   function paintStrip(q) {
     stripEl.classList.toggle("bad", S.errors.length > 0);
     if (S.errors.length) { stripEl.innerHTML = `<span>⚠️</span><span>${esc(S.errors[0])}</span>`; return; }              // with the keyboard open only this line and the field are seen
@@ -314,10 +329,14 @@
     changed();
   });
   view.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches && e.target.matches(".q input")) { e.preventDefault(); next(); } });
-  view.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(".q input")) setTimeout(() => { const f = e.target.closest(".q"); if (f) reveal(f); }, 320); });      // after the keyboard has come up
+  view.addEventListener("focusout", () => setTimeout(keyboard, 120));
+  view.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest(".nx2")) e.preventDefault(); });          // the field keeps the focus: the keyboard does not jump between two questions
+  view.addEventListener("mousedown", e => { if (e.target.closest && e.target.closest(".nx2")) e.preventDefault(); });
+  view.addEventListener("focusin", e => { keyboard(); if (e.target.matches && e.target.matches(".q input")) setTimeout(() => { const f = e.target.closest(".q"); if (f) reveal(f); }, 320); });      // after the keyboard has come up
   view.addEventListener("click", e => {
     const q = e.target.closest && e.target.closest(".qc button");
     if (q) { hap("select"); setValue(q.closest(".q").id.slice(2), +q.dataset.q); }
+    if (e.target.closest && e.target.closest(".nx2")) return next();
     const o = e.target.closest && e.target.closest("[data-open]"); if (o && o.dataset.open !== S.act && !isZero(byCode(o.dataset.open))) { hap("select"); openQ(o.dataset.open, true); }
     const g = e.target.closest && e.target.closest(".sg"); if (g) { hap("select"); goStep(+g.dataset.s, "back"); }
   });
@@ -349,11 +368,16 @@
     const x = isNum(v) && isNum(pv) && S.form.prev_date ? v - pv : null;                 // compared only after the answer: a number offered in advance is copied, not counted
     d.innerHTML = x == null ? "" : `${T("before")}: <b>${pv}</b> · ${x === 0 ? T("same") : T(x > 0 ? "up" : "down", { n: Math.abs(x) })}`;
   }
+  // an error stands right under the number that was typed; a mere remark (often about an earlier question) after the rule, so it does not push away who is counted
+  function placeMsgs() {
+    const m = $("msgs"), d = $("d-" + S.act); if (!m || !d) return;
+    if (S.errors.length) { if (d.nextElementSibling !== m) d.after(m); } else if (d.parentNode.lastElementChild !== m) d.parentNode.append(m);
+  }
   function paintMessages() {
     const m = $("msgs"); if (!m) return;
     const errs = S.errors, html = (errs.length ? `<div class="msg err"><b>${T("errs")}</b>${errs.map(esc).join("<br>")}</div>` : "") + (S.warnings.length ? `<div class="msg warn"><b>${T("warns")}</b>${S.warnings.map(esc).join("<br>")}</div>` : "");
     if (m.dataset.h !== html) { m.dataset.h = html; m.innerHTML = html; }
-    const q = S.screen === "step" && byCode(S.act); if (q) paintStrip(q);
+    const q = S.screen === "step" && byCode(S.act); if (q) { placeMsgs(); paintStrip(q); }
   }
   // the question to go to after the open one: the next empty one, else the first empty one of the block, else null (the block is done)
   function after() {
@@ -371,7 +395,7 @@
     if (!isNum(V(S.act)) && S.act) { hap("warn"); const i = $("i-" + S.act); shake($("f-" + S.act)); if (i) i.focus({ preventScroll: true }); return; }
     const q = after();
     if (q) { hap("light"); return openQ(q.code, true); }
-    if (S.errors.length) { hap("warn"); $("msgs").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); shake($("msgs")); return; }        // the block has a contradiction: said here, not at the end
+    if (S.errors.length) { hap("warn"); if (document.documentElement.classList.contains("kb")) shake(stripEl); else { $("msgs").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); shake($("msgs")); } return; }        // the block has a contradiction: said here, not at the end
     hap("select"); if (document.activeElement) document.activeElement.blur(); goStep(S.step + 1, "fwd");
   }
 
