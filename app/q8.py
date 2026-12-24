@@ -128,7 +128,7 @@ def derive(v: dict) -> dict:
     pct = lambda a, b: round(100 * a / b, 1) if b else None
     beds, kids = g("beds_som") + g("beds_reserve"), g("som_now") + g("icu_som")
     heavy = g("som_severe") + g("som_extreme") + g("icu_som")
-    return {"som_beds": beds, "som_total": kids, "som_heavy": heavy, "som_heavy_pct": pct(heavy, kids), "som_load": pct(g("som_now"), beds), "som_load_perm": pct(g("som_now"), g("beds_som")),
+    return {"kids_beds": g("beds_som") + g("beds_surg"), "kids_now": g("som_now") + g("surg_now"), "som_beds": beds, "som_total": kids, "som_heavy": heavy, "som_heavy_pct": pct(heavy, kids), "som_load": pct(g("som_now"), beds), "som_load_perm": pct(g("som_now"), g("beds_som")),
             "som_free": max(beds - g("som_now"), 0), "surg_free": max(g("beds_surg") - g("surg_now"), 0), "surg_load": pct(g("surg_now"), g("beds_surg")),
             "icu_load": pct(g("icu_now"), g("beds_icu_ch")), "icu_free": max(g("beds_icu_ch") - g("icu_now"), 0),
             "preg_heavy": g("preg_severe") + g("preg_extreme"), "flu_pct": pct(g("visits_flu"), g("visits")), "som_pct": pct(g("visits_som"), g("visits")), "adm_pct": pct(g("som_new"), g("visits_som"))}

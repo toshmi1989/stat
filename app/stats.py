@@ -89,7 +89,7 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
     inds = indicators(c)
     ld = load(c, user, d1, d2, region_id, district_id, facility_id)
     groups: dict = defaultdict(dict)
-    n = defaultdict(int)
+    n, new = defaultdict(int), defaultdict(int)                        # the facilities that reported; those of them that answered the new questionnaire
     for fid, days in ld["data"].items():
         inside = {dt: v for dt, v in days.items() if d1 <= dt <= d2}
         if not inside:
@@ -101,9 +101,10 @@ def aggregate(c, user, d1: str, d2: str, group: str = "all", region_id=None, dis
         if "beds_occupied" in ft:
             groups[key]["beds_flu_occ"] = groups[key].get("beds_flu_occ", 0) + ft.get("beds_flu", 0)
         n[key] += 1
+        new[key] += q8.FRESH in ft
     for k, t in groups.items():
         derive(t)
-        t["reported"] = n[k]
+        t["reported"], t["reported_new"] = n[k], new[k]
     return dict(groups)
 
 
@@ -155,7 +156,7 @@ def regions_table(c, user, d1: str, d2: str, level: str = "region", parent_id: i
     for i in ids:
         t = agg.get(i) or derive({})
         occ = t.get("occupancy")
-        rows.append({"id": i, "name": names[i], "district": (district.get(i) if level == "rfac" else None), "facilities": counts.get(i, 0), "reported": t.get("reported", 0), "values": t, "level_state": occupancy_state(occ, st)})
+        rows.append({"id": i, "name": names[i], "district": (district.get(i) if level == "rfac" else None), "facilities": counts.get(i, 0), "reported": t.get("reported", 0), "reported_new": t.get("reported_new", 0), "values": t, "level_state": occupancy_state(occ, st)})
     return {"level": level, "parent_id": parent_id, "rows": rows, "d1": d1, "d2": d2}
 
 
