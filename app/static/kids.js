@@ -20,6 +20,41 @@ const kidsRule = t => `<b>${T("Загрузка = дети на соматиче
   (t && t.load_beds ? `<br>${T("Сейчас: {a} ÷ {b} = {p}%", { a: num(t.load_now), b: num(t.load_beds), p: num(t.occupancy) })}` : "") +
   (t && t.som_load_perm != null && t.beds_reserve ? `<br><span class="muted">${T("Без резервных коек загрузка была бы {p}%.", { p: num(t.som_load_perm) })}</span>` : "");
 
+// The table of the regions by the template of the Ministry (new.xlsx, A–U): every column of the template, grouped by the ward, so that the beds, the children on them and the load stand side by side.
+// [the figure, the head of the column, the group, 1 — also in the short view, the full meaning]; a percentage is counted from the two sums of KT_PCT, never from other percentages
+const KT_GROUPS = { beds: T("Больница: койки"), visits: T("Обращения"), som: T("Соматические дети"), surg: T("Детская хирургия"), kids: T("Соматика и хирургия вместе"), icu: T("Детская реанимация"), preg: T("Беременные: грипп и ОРВИ") };
+const KT_COLS = [
+  ["beds_total", T("Всего"), "beds", 0, T("Все койки больницы: взрослые и дети, реанимация тоже")],
+  ["beds_icu", T("Реанимация"), "beds", 0, T("Все реанимационные койки: взрослые и детские")],
+  ["visits", T("Всего"), "visits", 1, T("Все обращения с любой болезнью, взрослые и дети")],
+  ["visits_flu", T("Грипп и ОРВИ"), "visits", 1, T("Обращения с гриппом и ОРВИ, взрослые и дети")],
+  ["visits_som", T("Дети, соматика"), "visits", 1, T("Обращения детей с любой нехирургической болезнью")],
+  ["beds_som", T("Постоян. койки"), "som", 0, T("Постоянные соматические койки для детей")],
+  ["beds_reserve", T("Резерв"), "som", 0, T("Койки других отделений, временно отданные соматическим детям")],
+  ["som_beds", T("Койки"), "som", 1, T("Соматические койки: постоянные и резервные вместе")],
+  ["som_new", T("Поступили"), "som", 1, T("Соматические дети, поступившие за сутки; за период — сумма")],
+  ["som_now", T("Лежат"), "som", 1, T("Дети на соматических койках в 24:00")],
+  ["som_severe", T("Тяжёлые"), "som", 1, T("Из лежащих на соматических койках")],
+  ["som_extreme", T("Крайне тяжёлые"), "som", 1, T("Крайне тяжёлые вне реанимации")],
+  ["som_load", T("Загрузка"), "som", 1, T("Лежат ÷ постоянные и резервные койки")],
+  ["som_load_perm", T("Без резерва"), "som", 0, T("Лежат ÷ только постоянные койки, как в шаблоне Excel")],
+  ["beds_surg", T("Койки"), "surg", 0, T("Койки детской хирургии")],
+  ["surg_now", T("Лежат"), "surg", 0, T("Дети на койках хирургии в 24:00")],
+  ["surg_load", T("Загрузка"), "surg", 0, T("Лежат ÷ койки детской хирургии")],
+  ["kids_beds", T("Койки"), "kids", 0, T("Постоянные соматические и хирургические койки для детей")],
+  ["kids_now", T("Лежат"), "kids", 0, T("Дети на соматических и хирургических койках в 24:00")],
+  ["beds_icu_ch", T("Койки"), "icu", 1, T("Койки детской реанимации")],
+  ["icu_now", T("Лежат"), "icu", 1, T("Все дети в реанимации в 24:00")],
+  ["icu_som", T("Из них соматика"), "icu", 1, T("Дети с нехирургической болезнью в реанимации")],
+  ["icu_load", T("Загрузка"), "icu", 1, T("Лежат ÷ койки детской реанимации")],
+  ["preg_new", T("Поступили"), "preg", 1, T("Беременные с гриппом и ОРВИ, поступившие за сутки; за период — сумма")],
+  ["preg_now", T("Лежат"), "preg", 1, T("Беременные с гриппом и ОРВИ в больнице в 24:00")],
+  ["preg_severe", T("Тяжёлые"), "preg", 1, T("Из лежащих беременных")],
+  ["preg_extreme", T("Крайне тяжёлые"), "preg", 1, T("Из лежащих беременных, реанимация тоже")],
+];
+const KT_PCT = { som_load: ["som_now", "som_beds"], som_load_perm: ["som_now", "beds_som"], surg_load: ["surg_now", "beds_surg"], icu_load: ["icu_now", "beds_icu_ch"], occupancy: ["beds_occupied", "beds_flu_occ"] };      // the last one: the load of the previous questionnaire
+const KT_WARN = { som_severe: "warn-t", preg_severe: "warn-t", som_extreme: "bad-t", preg_extreme: "bad-t" };      // these figures are seen at once when they are not zero
+
 const kidsLevel = (p, th) => p == null ? "" : p >= th.critical ? "critical" : p >= th.elevated ? "elevated" : "normal";
 const kidsPill = (p, th) => p == null ? "—" : `<span class="pill ${kidsLevel(p, th)}">${num(p)}%</span>`;
 function kidsCards(t, th) {                                  // beside the map: the somatic beds and the children's intensive care

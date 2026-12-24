@@ -196,6 +196,19 @@ def test_two_questionnaires_are_never_one_load(env):
     assert rows[-1]["basis"] == "ch" and rows[0]["basis"] == "flu" and rows[-1]["balance"] is None
 
 
+def test_the_table_of_the_regions_tells_the_two_questionnaires_apart(env):
+    from app import db, stats
+    a, b = make_facility(), make_facility(fac="Больница 2")
+    put_report(b, "2026-02-09")
+    switch(db)
+    put(a, "2026-02-09")
+    x = [r for r in stats.regions_table(db.connect(), SU, "2026-02-09", "2026-02-09")["rows"] if r["reported"]][0]
+    v = x["values"]
+    assert (x["reported"], x["reported_new"]) == (2, 1)
+    assert v["som_load"] == round(100 * v["som_now"] / v["som_beds"], 1) and v["kids_now"] == v["som_now"] + v["surg_now"] and v["kids_beds"] == v["beds_som"] + v["beds_surg"]
+    assert v["beds_occupied"] and v["load_now"] == v["som_now"]                                                          # the patients of the old questionnaire are still there, for its own table
+
+
 @q8t
 def test_alerts_speak_about_the_children(env):
     from app import db, forecast

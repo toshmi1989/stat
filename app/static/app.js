@@ -128,6 +128,7 @@ const KPI = [["reported", T("Сдали отчёт"), "✅", "ok"], ["visits_flu
 const KPI_CODES = { visits_flu: ["visits_flu"], visits_flu_inp: ["visits_flu_inp"], beds_occupied: ["beds_occupied"], severe: ["severe"], extreme: ["extreme"], som_new: ["som_new"], som_total: ["som_now", "icu_som"], som_extreme: ["som_extreme"], preg_now: ["preg_now"] };
 const askedAs = key => (KPI_CODES[key] || []).map(code => { const i = (META.indicators || []).find(x => x.code === code); return i ? `${META.indicators.filter(x => x.active).findIndex(x => x.code === code) + 1}. ${i.name_uz || i.name_ru}` : ""; }).filter(Boolean).join(" · ");
 const SORT = { key: "visits", asc: false }, SORT2 = { key: "pct", asc: true }, DRILL = [];
+let RT_OLD = false;                                         // while a part of the hospitals still report by the previous questionnaire: its own table
 let RT_FULL = false;                                        // the table of the regions: the brief view (the main figures) or all the questions
 let RT_VIEW = "data";                                       // the card of the regions: the figures of the questionnaire, or the summary of the reporting
 const MONTHS = LANG === "uz" ? ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"] : ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
@@ -291,13 +292,23 @@ async function loadTable(d1, d2, silent) {
   const pid = DRILL.length ? DRILL[DRILL.length - 1].id : "";
   let r, em = null; try { [r, em] = await Promise.all([api("/api/regions-table?" + qs({ d1, d2, level, parent_id: pid })), RT_VIEW === "ems" ? api("/api/ems?" + qs({ d1, d2 })) : null]); } catch (e) { return fail(e); }
   if (!$("#rt-q")) return;   // the person has already left the dashboard
-  const anyV = c => r.rows.some(x => x.values[c] != null), tb = basisOf(r.rows);       // a period of the previous questionnaire shows its own questions, not empty columns of today's one
-  const act = (META.indicators || []).filter(x => anyV(x.code) || (x.active && tb === ME.basis));
-  if (tb !== "ch" && ME.basis === "ch") act.sort((a, b) => (OLD_ORDER.indexOf(a.code) + 1 || 99) - (OLD_ORDER.indexOf(b.code) + 1 || 99));           // the columns follow the questionnaire: its questions in their order, with their short names
-  const GRP = { beds: T("Койки"), visits: T("Обращения за день"), inpatients: T("Больные в стационаре сейчас"), outcome: T("Итог дня"), children: T("Дети в отделениях"), icu: T("Детская реанимация"), pregnant: T("Беременные: грипп и ОРВИ") };
-  const BRIEF = ["beds_flu", "visits_flu", "visits_flu_inp", "beds_occupied", "extreme", "severe", "moderate", "disch", "beds_vacant", ...(tb === "ch" ? ["som_new", "som_now", "som_severe", "som_extreme", "icu_now", "preg_now"] : [])];      // the short view: the figures that say the most; the full view has every question
-  const cols = [["name", T("Название")], ["reported", T("Отчёты")]];
-  act.forEach(x => { if (RT_FULL || BRIEF.includes(x.code)) { cols.push([x.code, indShort(x), x.grp]); if (x.code === (tb === "ch" ? "som_now" : "beds_occupied")) cols.push(["occupancy", T("Загрузка"), x.grp]); if (x.code === "icu_now") cols.push(["icu_load", T("Реанимация, %"), x.grp]); } });
+  const anyV = c => r.rows.some(x => x.values[c] != null), nNew = r.rows.reduce((a, x) => a + (x.reported_new || 0), 0), nAll = r.rows.reduce((a, x) => a + x.reported, 0);
+  const mixed = nNew > 0 && nNew < nAll, tb = mixed && RT_OLD ? "flu" : basisOf(r.rows);       // a period of the previous questionnaire shows its own questions, not empty columns of today's one
+  const GRP = { beds: T("Койки"), visits: T("Обращения за день"), inpatients: T("Больные в стационаре сейчас"), outcome: T("Итог дня"), ...KT_GROUPS };
+  const cols = [["name", T("Название")], ["reported", T("Отчёты")]];                        // [the figure, the head, the group, the full meaning]
+  if (tb === "ch") {
+    const known = new Set([...KT_COLS.map(x => x[0]), ...OLD_ORDER]);
+    KT_COLS.forEach(([k, l, g, brief, tip]) => { if (RT_FULL || brief) cols.push([k, l, g, tip]); });
+    if (RT_FULL) (META.indicators || []).filter(x => x.active && !known.has(x.code)).forEach(x => cols.push([x.code, indShort(x), "extra", indShort(x)]));      // the questions added on the site
+  } else {
+    const BRIEF = ["beds_flu", "visits_flu", "visits_flu_inp", "beds_occupied", "extreme", "severe", "moderate", "disch", "beds_vacant"];      // the short view: the figures that say the most; the full view has every question
+    const known = new Set(KT_COLS.map(x => x[0]));
+    (META.indicators || []).filter(x => OLD_ORDER.includes(x.code) ? anyV(x.code) : anyV(x.code) && !known.has(x.code) || (x.active && ME.basis !== "ch")).sort((a, b) => ME.basis === "ch" ? (OLD_ORDER.indexOf(a.code) + 1 || 99) - (OLD_ORDER.indexOf(b.code) + 1 || 99) : 0)
+      .forEach(x => { if (RT_FULL || BRIEF.includes(x.code)) { cols.push([x.code, indShort(x), x.grp, indShort(x)]); if (x.code === "beds_occupied") cols.push(["occupancy", T("Загрузка"), x.grp, occTip()]); } });
+  }
+  const pctOf = (v, k) => { const [a, b] = KT_PCT[k]; return v[a] != null && v[b] ? Math.round(1000 * v[a] / v[b]) / 10 : null; }, valOf = (v, k) => KT_PCT[k] ? pctOf(v, k) : v[k];
+  const starts = new Set(cols.slice(2).filter((c, i, a) => !i || a[i - 1][2] !== c[2]).map(c => c[0]));      // the first column of every group: a line on its left
+  const cellOf = (v, k) => { const x = valOf(v, k), g = starts.has(k) ? " gs" : ""; return KT_PCT[k] ? `<td class="n${g}${x == null ? " zero" : ""}"${x == null ? "" : ` title="${num(v[KT_PCT[k][0]])} ÷ ${num(v[KT_PCT[k][1]])}"`}>${kidsPill(x, ME.thresholds)}</td>` : `<td class="n${g} ${x == null || x === 0 ? "zero" : KT_WARN[k] || ""}">${num(x)}</td>`; };
   const dn = x => level === "region" ? rname(x.name) : x.name;      // a region is shown in the language of the interface; facilities are named as they are
   const drawEms = sl => {                                                  // the ambulance service by region (it has no districts or facilities: no drill-down)
     const q = ($("#rt-q").value || "").toLowerCase();
@@ -332,23 +343,27 @@ async function loadTable(d1, d2, silent) {
     $("#up0").onclick = e => { e.preventDefault(); DRILL.length = 0; loadTable(d1, d2); };
     document.querySelectorAll("[data-up]").forEach(a => a.onclick = e => { e.preventDefault(); DRILL.length = +a.dataset.up + 1; loadTable(d1, d2); });
   };
-  const totalRow = (rows, cols) => {                                      // the total of the columns over the rows shown: the republic (or the region, the district) as a whole
-    const th = ME.thresholds, sumOf = k => { const v = rows.map(x => x.values[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
-    const load = (a, b) => { const p = a != null && b ? Math.round(1000 * a / b) / 10 : null; return p == null ? "—" : `<span class="pill ${p >= th.critical ? "critical" : p >= th.elevated ? "elevated" : "normal"}">${num(p)}%</span>`; };
+  const newMark = (n, all) => mixed && tb === "ch" && all && n ? `<div class="muted sm">${T("новая: {n}", { n })}</div>` : "";
+  const totalRow = rows => {                                      // the total of the columns over the rows shown: the republic (or the region, the district) as a whole
+    const sums = {}; rows.forEach(x => Object.entries(x.values).forEach(([k, v]) => { if (typeof v === "number") sums[k] = (sums[k] || 0) + v; }));
     const rep = rows.reduce((a, x) => a + x.reported, 0), fac = rows.reduce((a, x) => a + x.facilities, 0);
-    return `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${rep}/${fac}</td>${cols.slice(2).map(([k]) => k === "occupancy" ? `<td class="n">${load(sumOf("load_now"), sumOf("load_beds"))}</td>` : k === "icu_load" ? `<td class="n">${load(sumOf("icu_now"), sumOf("beds_icu_ch"))}</td>` : `<td class="n">${num(sumOf(k))}</td>`).join("")}</tr>`;
+    return `<tr class="total"><td>${T("ИТОГО")}</td><td class="n">${rep}/${fac}${newMark(rows.reduce((a, x) => a + (x.reported_new || 0), 0), rep)}</td>${cols.slice(2).map(([k]) => cellOf(sums, k)).join("")}</tr>`;
   };
   const draw = sl => {
     if (RT_VIEW === "ems") return drawEms(sl);
     if (RT_VIEW === "sum") return drawSum(sl);
     const q = ($("#rt-q").value || "").toLowerCase();
-    const val = (x, k) => k === "name" ? dn(x) : k === "reported" ? x.reported : x.values[k];
+    const val = (x, k) => k === "name" ? dn(x) : k === "reported" ? x.reported : valOf(x.values, k);
     const rows = r.rows.filter(x => dn(x).toLowerCase().includes(q)).sort((a, b) => { const A = val(a, SORT.key), B = val(b, SORT.key); const c = typeof A === "string" ? A.localeCompare(B, LANG === "uz" ? "uz" : "ru") : (A ?? -1) - (B ?? -1); return SORT.asc ? c : -c; });
     const manyDistricts = new Set(r.rows.map(x => x.district)).size > 1;
     const crumbs = `<div class="crumbs"><button class="btn sm${DRILL.length ? "" : " on"}" id="up0">${T("Республика")}</button>${DRILL.map((d, i) => `<span class="sep">›</span><button class="btn sm${i === DRILL.length - 1 ? " on" : ""}" data-up="${i}">${esc(rname(d.name))}</button>`).join("")}</div>`;
     const gh = []; cols.slice(2).forEach(([, , g]) => { if (gh.length && gh[gh.length - 1][0] === g) gh[gh.length - 1][1]++; else gh.push([g, 1]); });      // the groups of the questionnaire over the columns
-    const view = `<div class="seg" id="rt-full"><button data-f="0" class="${RT_FULL ? "" : "on"}">${T("Кратко")}</button><button data-f="1" class="${RT_FULL ? "on" : ""}">${T("Все показатели")}</button></div>`;
-    H($("#rt"), sl).innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">${crumbs}${view}</div><div class="scroll-x"><table class="rtab"><tr class="gh"><th colspan="2"></th>${gh.map(([g, n]) => `<th class="gh" colspan="${n}">${esc(GRP[g] || T("Прочее"))}</th>`).join("")}</tr><tr>${cols.map(([k, l]) => `<th data-s="${k}" class="${k !== "name" ? "n " : ""}${SORT.key === k ? "on" + (SORT.asc ? " asc" : "") : ""}" title="${esc(["beds_occupied", "beds_vacant", "occupancy", "som_now"].includes(k) ? l + ": " + occTip() : l)}">${esc(l)}</th>`).join("")}</tr>${rows.map(x => `<tr class="${level === "region" ? "link" : ""}" data-id="${x.id}" data-name="${esc(x.name)}"><td>${esc(dn(x))}${level === "rfac" && manyDistricts ? `<div class="muted sm">${esc(x.district || "")}</div>` : ""}</td><td class="n">${x.reported}/${x.facilities}</td>${cols.slice(2).map(([k]) => k === "occupancy" ? `<td class="n">${x.values.occupancy == null ? "—" : `<span class="pill ${x.level_state === "none" ? "" : x.level_state}">${num(x.values.occupancy)}%</span>`}</td>` : k === "icu_load" ? `<td class="n">${kidsPill(x.values.icu_load, ME.thresholds)}</td>` : `<td class="n">${num(x.values[k])}</td>`).join("")}</tr>`).join("") + totalRow(rows, cols)}</table></div><div class="infobox note">${occRule(null)}</div>`;
+    const view = `<div class="row" style="gap:8px;flex-wrap:wrap">${mixed ? `<div class="seg" id="rt-old"><button data-o="0" class="${RT_OLD ? "" : "on"}">${T("Новая анкета")}</button><button data-o="1" class="${RT_OLD ? "on" : ""}">${T("Старая анкета")}</button></div>` : ""}<div class="seg" id="rt-full"><button data-f="0" class="${RT_FULL ? "" : "on"}">${T("Кратко")}</button><button data-f="1" class="${RT_FULL ? "on" : ""}">${T("Все показатели")}</button></div></div>`;
+    const mixNote = mixed && tb === "ch" ? `<div class="infobox note">${T("По новой анкете отчитались {a} из {b} учреждений. Остальные сдали старую, в ней нет вопросов о детях по отделениям, поэтому там стоит «—». Обращения и койки больницы есть в обеих анкетах, они сложены по всем.", { a: num(nNew), b: num(nAll) })}</div>` : "";
+    const head = `<tr class="gh"><th colspan="2"></th>${gh.map(([g, n]) => `<th class="gh g-${g}" colspan="${n}">${esc(GRP[g] || T("Прочее"))}</th>`).join("")}</tr><tr>${cols.map(([k, l, , tip]) => `<th data-s="${k}" class="${k !== "name" ? "n " : ""}${starts.has(k) ? "gs " : ""}${SORT.key === k ? "on" + (SORT.asc ? " asc" : "") : ""}" title="${esc(tip || l)}">${esc(l)}</th>`).join("")}</tr>`;
+    const line = x => `<tr class="${level === "region" ? "link" : ""}" data-id="${x.id}" data-name="${esc(x.name)}"><td>${esc(dn(x))}${level === "rfac" && manyDistricts ? `<div class="muted sm">${esc(x.district || "")}</div>` : ""}</td><td class="n">${x.reported}/${x.facilities}${newMark(x.reported_new || 0, x.reported)}</td>${cols.slice(2).map(([k]) => cellOf(x.values, k)).join("")}</tr>`;
+    H($("#rt"), sl).innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">${crumbs}${view}</div>${mixNote}<div class="scroll-x"><table class="rtab ${tb === "ch" ? "kt" : ""}">${head}${rows.map(line).join("")}${totalRow(rows)}</table></div><div class="infobox note">${tb === "ch" ? kidsRule(null) : occRule({ basis: "flu" })}</div>`;
+    document.querySelectorAll("#rt-old button").forEach(b => b.onclick = () => { RT_OLD = b.dataset.o === "1"; loadTable(d1, d2); });
     document.querySelectorAll("#rt-full button").forEach(b => b.onclick = () => { RT_FULL = b.dataset.f === "1"; loadTable(d1, d2); });
     document.querySelectorAll("#rt th[data-s]").forEach(th => th.onclick = () => { SORT.asc = SORT.key === th.dataset.s ? !SORT.asc : false; SORT.key = th.dataset.s; draw(); });
     document.querySelectorAll("#rt tr.link").forEach(tr => tr.onclick = () => { DRILL.push({ id: tr.dataset.id, name: tr.dataset.name }); loadTable(d1, d2); });

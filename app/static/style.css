@@ -208,6 +208,10 @@ tr.link.sel td:first-child{font-weight:700;box-shadow:inset 3px 0 var(--pri)}
 .rtab th.n{text-align:right;padding-right:12px}.rtab td.n{text-align:right;padding-right:12px;white-space:nowrap}
 .rtab th.on:not(:first-child)::after{content:none}.rtab th.on:not(:first-child)::before{content:"▾";display:block;text-align:right;line-height:1}.rtab th.on.asc:not(:first-child)::before{content:"▴"}
 .rtab th.on{color:var(--ink)}
+.rtab td:first-child,.rtab th:first-child{position:sticky;left:0;z-index:1;background:var(--card)}.rtab tr.total td:first-child{background:var(--grey)}.rtab tr.link:hover td:first-child{background:var(--grey)}
+.rtab td.gs,.rtab tr:not(.gh) th.gs{border-left:1px solid var(--line)}.rtab td.zero{color:var(--mut)}.rtab .warn-t{color:var(--warn);font-weight:700}.rtab .bad-t{color:var(--bad);font-weight:700}.rtab td .sm{font-size:11px;font-weight:400}
+.rtab{border-collapse:separate;border-spacing:0}.kt{width:min-content}.kt td:first-child,.kt th:first-child{min-width:158px;overflow-wrap:break-word}@media(max-width:600px){.kt td:first-child,.kt th:first-child{min-width:128px}}.kt th:not(:first-child){min-width:44px;max-width:none}.kt th.n,.kt td.n{padding-left:6px;padding-right:9px}.kt td .sm{white-space:nowrap}.kt tr.gh th{font-size:12px;color:var(--ink);border-bottom:3px solid var(--gc,var(--line))}.kt tr.gh th:first-child{border-bottom-color:var(--line)}
+.g-beds,.g-extra{--gc:#8a97ab}.g-visits{--gc:#12b5a5}.g-som{--gc:#3b82f6}.g-surg{--gc:#6366f1}.g-kids{--gc:#8b5cf6}.g-icu{--gc:#e5484d}.g-preg{--gc:#d6409f}
 
 /* proposals of the bot's people on the page «Территории» */
 .prop{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:8px 0;background:var(--card)}.prop.new{border-color:var(--pri);box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 12%,transparent)}
@@ -278,7 +282,7 @@ details>summary{cursor:pointer}
 /* the explanation of a calculated figure: the ⓘ button next to a heading opens the box with the rule */
 .info-btn{border:0;background:none;color:var(--muted,#6b7280);cursor:pointer;font-size:15px;line-height:1;padding:0 2px;vertical-align:middle}
 .info-btn:hover,.info-btn:focus-visible{color:var(--primary,#4f46e5)}
-.infobox{background:var(--bg-soft,#f3f4f8);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px;line-height:1.5}
+.infobox{background:var(--grey);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px;line-height:1.5}
 .infobox[hidden]{display:none}
 .infobox.note{margin-top:12px}
 
