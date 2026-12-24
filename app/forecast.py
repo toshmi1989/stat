@@ -56,22 +56,28 @@ def series_of(tot: dict, code: str) -> dict:
     return {d: t[code] for d, t in tot.items() if code in t}
 
 
+def _same_basis(tot: dict) -> dict:
+    """The days whose bed load is counted as on the last day: the load of the old questionnaire (flu beds) and of the new one (children) are different figures and make no common trend."""
+    return {d: t for d, t in tot.items() if t["basis"] == tot[max(tot)]["basis"]} if tot else {}
+
+
 def overview(c, user, ref: str | None = None, region_id=None, district_id=None, facility_id=None) -> dict:
     """Forecast of visits, hospitalisations, the patients in hospital, severe, extreme, discharges and of the bed load for 3 and 7 days."""
     ref_d = date.fromisoformat(ref) if ref else today()
     tot = stats.daily_totals(c, user, (ref_d - timedelta(days=WINDOW + 3)).isoformat(), ref_d.isoformat(), region_id, district_id, facility_id)
     out = {"ref": ref_d.isoformat(), "metrics": {}, "beds": None}
     active = {r["code"] for r in c.execute("SELECT code FROM indicators WHERE active=1")}
-    for code in ("visits", "visits_flu", "visits_flu_inp", "beds_occupied", "disch", "severe", "extreme"):      # the figures of the questionnaire that have a daily course (the ones switched off are not forecast)
+    for code in ("visits", "visits_flu", "visits_som", "som_new", "som_now", "icu_now", "som_severe", "som_extreme", "preg_now", "visits_flu_inp", "beds_occupied", "disch", "severe", "extreme"):      # the figures of the questionnaire that have a daily course (the ones switched off are not forecast)
         if code in active:
             out["metrics"][code] = project(series_of(tot, code), ref_d)
-    occ = out["metrics"].get("beds_occupied")
+    load = _same_basis(tot)
+    occ = project(series_of(load, "load_now"), ref_d) if any(k in active for k in ("som_now", "beds_occupied")) else None
     if tot and occ and occ.get("ok"):                                          # the bed load: the patients who are in hospital are a stock, so its own trend is the forecast
         lastd = max(tot)
-        flu = tot[lastd].get("beds_flu_occ", tot[lastd].get("beds_flu", 0))
-        if flu and "beds_occupied" in tot[lastd]:
+        flu = tot[lastd].get("load_beds", 0)
+        if flu and "load_now" in tot[lastd]:
             days = [{"date": d["date"], "occupied": d["value"], "free": round(flu - d["value"], 1), "occupancy": round(100 * d["value"] / flu, 1), "deficit": round(max(d["value"] - flu, 0), 1)} for d in occ["days"][:7]]
-            out["beds"] = {"current_date": lastd, "occupied": tot[lastd]["beds_occupied"], "beds_flu": flu, "days": days, "reliability": occ["reliability"], "reliability_text": occ["reliability_text"],
+            out["beds"] = {"current_date": lastd, "occupied": tot[lastd]["load_now"], "beds_flu": flu, "basis": tot[lastd]["basis"], "days": days, "reliability": occ["reliability"], "reliability_text": occ["reliability_text"],
                            "method": "Тенденция числа больных, находящихся в стационаре, за последние дни"}
     return out
 
@@ -124,7 +130,7 @@ def decades(c, user, ref: str | None = None, region_id=None, district_id=None, f
     fac_n = max(stats.facility_count(c, user, region_id, district_id, facility_id), 1)
     cov_of = lambda day: min(tot[day]["n"] / fac_n, 1.0)
     active = {r["code"] for r in c.execute("SELECT code FROM indicators WHERE active=1")}
-    flows = [k for k in ("visits_flu", "visits_flu_inp") if k in active]
+    flows = [k for k in ("visits_flu", "som_new", "visits_flu_inp") if k in active]
     # the facts by decades
     rows = []
     d = decade_bounds(date.fromisoformat(min(tot)))[0]
@@ -138,10 +144,10 @@ def decades(c, user, ref: str | None = None, region_id=None, district_id=None, f
             for code in flows:
                 v = [x[code] for x in t if code in x]
                 row[code] = sum(v) if v else None
-            occ = [x["occupancy"] for x in t if x.get("occupancy") is not None]
-            row["occupancy"] = round(sum(occ) / len(occ), 1) if occ else None
             last = t[-1]
-            row["beds_flu"], row["beds_occupied"] = last.get("beds_flu"), last.get("beds_occupied")
+            occ = [x["occupancy"] for x in t if x.get("occupancy") is not None and x["basis"] == last["basis"]]
+            row["occupancy"] = round(sum(occ) / len(occ), 1) if occ else None
+            row["beds_flu"], row["beds_occupied"], row["basis"] = last.get("load_beds", last.get("beds_flu")), last.get("load_now"), last["basis"]
             rows.append(row)
         d = b + timedelta(days=1)
     out["rows"] = rows
@@ -154,7 +160,7 @@ def decades(c, user, ref: str | None = None, region_id=None, district_id=None, f
     for code in flows:
         pts = [((date.fromisoformat(x) - last_day).days, tot[x][code] / cov_of(x)) for x in sorted(tot)[-WINDOW:] if code in tot[x] and cov_of(x) > 0.05]
         fits[code] = _day_fit(pts)
-    fits["occupancy"] = _day_fit([((date.fromisoformat(x) - last_day).days, tot[x]["occupancy"]) for x in sorted(tot)[-WINDOW:] if tot[x].get("occupancy") is not None])
+    fits["occupancy"] = _day_fit([((date.fromisoformat(x) - last_day).days, tot[x]["occupancy"]) for x in sorted(_same_basis(tot))[-WINDOW:] if tot[x].get("occupancy") is not None])
     out["fits"] = {k: {"ok": v["ok"], "n": v["n"], "level": v["level"], "r2": v["r2"]} for k, v in fits.items()}
     out["ok"] = any(v["ok"] for v in fits.values())
     out["coverage_now"] = round(100 * cov_now, 1)
@@ -162,8 +168,9 @@ def decades(c, user, ref: str | None = None, region_id=None, district_id=None, f
         return out
     lv = [v["level"] for v in fits.values() if v["ok"]]
     out["reliability"] = "low" if "low" in lv else "medium" if "medium" in lv else "high"
-    base = next((x for x in reversed(sorted(tot)) if tot[x].get("beds_flu_occ")), None)
-    beds_flu, beds_occ = (tot[base].get("beds_flu"), tot[base]["beds_flu_occ"]) if base else (rows[-1].get("beds_flu"), None)
+    base = next((x for x in reversed(sorted(tot)) if tot[x].get("load_beds")), None)
+    beds_flu, beds_occ = (tot[base]["load_beds"], tot[base]["load_beds"]) if base else (rows[-1].get("beds_flu"), None)
+    basis = tot[max(tot)]["basis"]
     # the forecast: the decade that is still going (its facts + the rest) and the next ones
     cur = rows[-1] if not rows[-1]["complete"] else None
     d = date.fromisoformat(cur["start"]) if cur else decade_bounds(date.fromisoformat(rows[-1]["end"]) + timedelta(days=1))[0]
@@ -199,6 +206,7 @@ def decades(c, user, ref: str | None = None, region_id=None, district_id=None, f
             row["beds_occupied"] = round(m * beds_occ / 100) if m is not None and beds_occ else None
         else:
             row["occupancy"] = row["occupancy_low"] = row["occupancy_high"] = row["beds_occupied"] = None
+        row["basis"] = basis
         row["beds_flu"] = beds_flu                                              # the beds are taken as they are now: the forecast does not guess how many beds will be opened
         if step == 0 and cur:
             rows.pop()                                                          # the facts of this decade are inside its forecast row (the days that are done are counted in it)
@@ -229,7 +237,8 @@ def last_complete_day(ref_d: date, st: dict) -> date:
     """Today counts only after its deadline: before it the reports are still coming in, and the day looks like a fall (and the earlier days like a growth)."""
     from . import reports
     from .db import now_dt
-    return ref_d - timedelta(days=1) if ref_d == today() and now_dt() <= reports.deadline(st, ref_d) else ref_d
+    ref_d = min(ref_d, reports.due_day(st)) if ref_d == today() else ref_d          # the reports of today come in tomorrow
+    return ref_d - timedelta(days=1) if ref_d >= reports.due_day(st) and now_dt() <= reports.deadline(st, ref_d) else ref_d
 
 
 def _growth_like(c, user, rid: int, code: str, ref_d: date, mode: str = "sum") -> tuple[float | None, float, float]:
@@ -272,7 +281,8 @@ def alerts(c, user, ref: str | None = None, lang: str = "ru") -> list[dict]:
         if not tot:
             continue
         for code, label, label_uz, key, mode, absmin in (("visits", "обращений", "murojaatlar", "growth_warn_pct", "sum", 0), ("severe", "тяжёлых пациентов", "og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 1),
-                                                         ("extreme", "крайне тяжёлых пациентов", "o‘ta og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 2), ("visits_flu_inp", "госпитализаций", "yotqizilganlar", "hosp_growth_pct", "sum", 0)):
+                                                         ("extreme", "крайне тяжёлых пациентов", "o‘ta og‘ir ahvoldagi bemorlar", "severe_growth_pct", "mean", 2), ("som_new", "поступивших детей", "yotqizilgan bolalar", "hosp_growth_pct", "sum", 5), ("som_severe", "тяжёлых детей", "og‘ir ahvoldagi bolalar", "severe_growth_pct", "mean", 2),
+                                                         ("visits_flu_inp", "госпитализаций", "yotqizilganlar", "hosp_growth_pct", "sum", 0)):
             g, a, b = _growth_like(c, user, rid, code, gref, mode)
             if g is None or abs(b - a) < absmin:
                 continue
@@ -284,13 +294,21 @@ def alerts(c, user, ref: str | None = None, lang: str = "ru") -> list[dict]:
         lastd = max(tot)
         t = tot[lastd]
         occ = t.get("occupancy")
+        kids = t["basis"] == "ch"
+        what_ru, what_uz = ("соматических коек для детей (с резервными)", "bolalar somatik o‘rinlarining (zaxira bilan)") if kids else ("коек для больных гриппом", "gripp va ORVI bilan kasallangan bemorlar uchun ajratilgan o‘rinlarning")
         if occ is not None:
             if occ >= float(st["occ_critical"]):
-                add("critical", "occupancy", name, f"O‘rinlar bandligi kritik: «{sname}» bo‘yicha gripp va ORVI bilan kasallangan bemorlar uchun ajratilgan o‘rinlarning {occ:g}% band ({lastd} holatiga)." if uz
-                    else f"Критическая загрузка коек: в регионе «{name}» занято {occ:g}% коек для больных гриппом (на {lastd}).", region_id=rid, value=occ)
+                add("critical", "occupancy", name, f"O‘rinlar bandligi kritik: «{sname}» bo‘yicha {what_uz} {occ:g}% band ({lastd} holatiga)." if uz
+                    else f"Критическая загрузка коек: в регионе «{name}» занято {occ:g}% {what_ru} (на {lastd}).", region_id=rid, value=occ)
             elif occ >= float(st["occ_elevated"]):
-                add("warning", "occupancy", name, f"Yuklama oshgan: «{sname}» bo‘yicha gripp va ORVI bilan kasallangan bemorlar uchun ajratilgan o‘rinlarning {occ:g}% band ({lastd} holatiga)." if uz
-                    else f"Повышенная нагрузка: в регионе «{name}» занято {occ:g}% коек для больных гриппом (на {lastd}).", region_id=rid, value=occ)
+                add("warning", "occupancy", name, f"Yuklama oshgan: «{sname}» bo‘yicha {what_uz} {occ:g}% band ({lastd} holatiga)." if uz
+                    else f"Повышенная нагрузка: в регионе «{name}» занято {occ:g}% {what_ru} (на {lastd}).", region_id=rid, value=occ)
+        if kids and t.get("som_extreme"):                              # they need intensive care and are not in it: said at any number
+            add("critical", "extreme_ward", name, f"Shoshilinch: «{sname}» bo‘yicha {t['som_extreme']} nafar o‘ta og‘ir bola reanimatsiyadan tashqarida, somatik bo‘limda yotibdi ({lastd} holatiga). Bolalar reanimatsiyasida bo‘sh o‘rin: {t['icu_free']}." if uz
+                else f"Срочно: в регионе «{name}» крайне тяжёлых детей вне реанимации, в соматическом отделении, — {t['som_extreme']} (на {lastd}). Свободно коек детской реанимации: {t['icu_free']}.", region_id=rid, value=t["som_extreme"])
+        if kids and t.get("icu_load") is not None and t["icu_load"] >= float(st["fac_occ_warn"]):
+            add("critical" if t["icu_load"] >= 100 else "warning", "icu_load", name, f"Bolalar reanimatsiyasi: «{sname}» bo‘yicha o‘rinlarning {t['icu_load']:g}% band, bo‘sh o‘rin: {t['icu_free']} ({lastd} holatiga)." if uz
+                else f"Детская реанимация: в регионе «{name}» занято {t['icu_load']:g}% коек, свободно: {t['icu_free']} (на {lastd}).", region_id=rid, value=t["icu_load"])
         ov = overview(c, user, ref_d.isoformat(), rid)
         b = ov.get("beds")
         if b:
@@ -306,8 +324,8 @@ def alerts(c, user, ref: str | None = None, lang: str = "ru") -> list[dict]:
         for fid, t in stats.aggregate(c, user, last, last, "facility").items():
             if t.get("occupancy") is not None and t["occupancy"] >= thr:
                 f = c.execute("SELECT f.name_ru, f.name_uz, r.name_ru AS region, r.name_uz AS region_uz FROM facilities f JOIN districts d ON d.id=f.district_id JOIN regions r ON r.id=d.region_id WHERE f.id=?", (fid,)).fetchone()
-                add("warning", "facility_occupancy", f["region"], f"Ogohlantirish! «{_uz_name(f['name_ru'], f['name_uz'])}» muassasasida ({_uz_name(f['region'], f['region_uz'])}) gripp va ORVI bilan kasallangan bemorlarni yotqizish uchun ajratilgan o‘rinlarning {t['occupancy']:g}% band." if uz
-                    else f"Предупреждение! В учреждении «{f['name_ru']}» ({f['region']}) занято {t['occupancy']:g}% коек, выделенных для госпитализации больных гриппом.", facility_id=fid, value=t["occupancy"])
+                add("warning", "facility_occupancy", f["region"], f"Ogohlantirish! «{_uz_name(f['name_ru'], f['name_uz'])}» muassasasida ({_uz_name(f['region'], f['region_uz'])}) {'bolalar somatik o‘rinlarining (zaxira bilan)' if t['basis'] == 'ch' else 'gripp va ORVI bilan kasallangan bemorlarni yotqizish uchun ajratilgan o‘rinlarning'} {t['occupancy']:g}% band." if uz
+                    else f"Предупреждение! В учреждении «{f['name_ru']}» ({f['region']}) занято {t['occupancy']:g}% {'соматических коек для детей (с резервными)' if t['basis'] == 'ch' else 'коек, выделенных для госпитализации больных гриппом'}.", facility_id=fid, value=t["occupancy"])
     from . import ems
     out += ems.alerts(c, user, ref_d, lang)                          # the ambulance calls grow: comes before the admissions
     out.sort(key=lambda a: (0 if a["level"] == "critical" else 1, a["scope"]))

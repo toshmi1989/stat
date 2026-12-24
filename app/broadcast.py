@@ -81,7 +81,8 @@ def recipients(c, user, spec: dict) -> list[dict]:
         who, args = f"({head_in} OR {resp})", rg + rg + rg
     rows = c.execute(f"SELECT u.tg_id, u.lang, u.first_name, u.last_name, u.username FROM tg_users u WHERE u.active=1 AND {who} ORDER BY u.first_name, u.last_name", args).fetchall()
     if sp["report"] != "any":
-        day, st = today().isoformat(), all_settings(c)
+        st = all_settings(c)
+        day = reports.due_day(st).isoformat()
         owe = notify.unsent_by_person(c, day, st)                  # who still owes today's report (a returned one counts as not sent): by the facility the person picked, else by the region
         owe_region = notify.unsent_by_person(c, day, st, regional=True)
         heads = {r["tg_id"] for r in c.execute(f"SELECT u.tg_id FROM tg_users u WHERE u.active=1 AND {head_any}")}      # the heads are told about the whole region, whatever facility they report for
@@ -102,7 +103,7 @@ def personalize(c, text: str, tg_id: str, lang: str, d: str | None = None, st: d
         return text
     import re
     st = st or all_settings(c)
-    d = d or today().isoformat()
+    d = d or reports.due_day(st).isoformat()
     lang = "uz" if lang == "uz" else "ru"
     u = c.execute("SELECT first_name, last_name, username FROM tg_users WHERE tg_id=?", (str(tg_id),)).fetchone()
     name = (" ".join(x for x in (u["first_name"], u["last_name"]) if x) or u["username"] or str(tg_id)) if u else str(tg_id)
@@ -133,7 +134,8 @@ def personalize(c, text: str, tg_id: str, lang: str, d: str | None = None, st: d
     if len(unsent) > LIST_MAX:
         lines.append(lab["more"].format(n=len(unsent) - LIST_MAX))
     status = [f"• {nmf(f)} — {lab['sent'] if f['id'] in sent_ids else lab['none']}" for f in mine]
-    deadline = st.get("deadline_time", "18:00")
+    due = reports.deadline(st, reports.parse_date(d))                   # on the next day the date of the deadline is said too
+    deadline = due.strftime("%H:%M") if due.date().isoformat() == d else due.strftime("%d.%m, %H:%M")
     vals = {"name": bot.esc(name), "date": f"{d[8:10]}.{d[5:7]}.{d[:4]}", "deadline": deadline, "region": ", ".join(regions), "facility": (", ".join(own_names[:3]) + (f" (+{len(own_names) - 3})" if len(own_names) > 3 else "")) or ", ".join(regions) or "—",
             "sent": str(len(sent_ids)), "total": str(len(ids)), "unsent": str(len(unsent)), "percent": str(round(100 * len(sent_ids) / len(ids))) if ids else "0",
             "unsent_list": "\n".join(lines) if lines else lab["none_all"], "status": "\n".join(status)}

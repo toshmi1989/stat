@@ -60,6 +60,8 @@ XU = {
     "Число коек в прогнозе равно текущему: прогноз не угадывает, сколько коек откроют. Показатель, по которому меньше 5 дней данных, не прогнозируется. Это инструмент планирования, а не эпидемиологический вывод.": "Prognozda o‘rinlar soni hozirgidek qoladi: prognoz nechta o‘rin ochilishini taxmin qilmaydi. Ma’lumoti 5 kundan kam ko‘rsatkich prognoz qilinmaydi. Bu rejalashtirish vositasi, epidemiologik xulosa emas.",
     "Вопросы": "Savollar", "Регионов с отчётом": "Hisobotli viloyatlar", "Скорая помощь: динамика по дням": "Tez yordam: kunlar bo‘yicha dinamika",
     "Числа скорой помощи не добавляются к больничным: пациента, которого привезла скорая, больница тоже считает.": "Tez yordam raqamlari kasalxona raqamlariga qo‘shilmaydi: tez yordam olib kelgan bemorni kasalxona ham hisoblaydi.", "Скорая помощь": "Tez yordam", "Скорая помощь: вызовы и госпитализации по регионам": "Tez yordam: viloyatlar bo‘yicha chaqiruvlar va yotqizilganlar", "Дней с отчётом": "Hisobotli kunlar", "Доля ОРВИ, %": "ORVI ulushi, %", "Вопрос": "Savol", "Название в таблицах": "Jadvallardagi nomi", "Формулировка вопроса": "Savol matni", "Уточняет вопрос": "Qaysi savolga qo‘shimcha",
+    "Загрузка соматических коек, %": "Somatik o‘rinlar bandligi, %", "Загрузка детской реанимации, %": "Bolalar reanimatsiyasi bandligi, %", "Коек для расчёта загрузки": "Bandlik hisobidagi o‘rinlar",
+    "Поступившие дети по декадам": "Yotqizilgan bolalar, dekadalar bo‘yicha",
     "Вопросы анкеты, по которым построены таблицы": "Jadvallar tuzilgan anketa savollari", "Свободные койки": "Bo‘sh o‘rinlar", "Занятость, %": "Band qilinganlik, %",
 }
 UZ_ORG = "O‘zbekiston Respublikasi Sog‘liqni saqlash vazirligi"
@@ -112,29 +114,40 @@ def _heading(r, lang: str, full: bool = False) -> str:
     return r["name_ru"] if full else (r["short_ru"] or r["name_ru"])
 
 
-def columns(c, lang: str = "ru", occupancy: bool = False) -> list[tuple[str, str]]:
+def columns(c, lang: str = "ru", occupancy: bool = False, old: bool = False) -> list[tuple[str, str]]:
     """The columns follow the questionnaire: its switched-on questions in their order, with their short names, so a changed questionnaire changes the files.
-    «Свободные койки» and «Занятость, %» follow the occupied beds; when that question is switched off but the period has such data, the block is added at the end."""
+    The calculated figures stand after the question they are made of: the load after the patients who lie on the beds. When the question about the patients is switched off but the period has such data,
+    the block is added at the end. old: the period was filled in the old questionnaire, so its questions are the columns."""
+    from .db import Q7
     L = tr(lang)
     rows = c.execute("SELECT code, name_ru, name_uz, short_ru, short_uz, active FROM indicators ORDER BY sort").fetchall()
+    if old and not any(r["code"] == "beds_flu" and r["active"] for r in rows):
+        by = {r["code"]: r for r in rows}
+        return [x for q in Q7 if q[0] in by for x in [(_heading(by[q[0]], lang), q[0])] + ([(L("Занятость, %"), "occupancy")] if q[0] == "beds_occupied" else [])]
     vacant = any(r["code"] == "beds_vacant" and r["active"] for r in rows)                  # the free beds are asked: no second, counted column
     extra = ([] if vacant else [(L("Свободные койки"), "beds_free")]) + [(L("Занятость, %"), "occupancy")]
+    after = {"beds_occupied": extra, "som_now": [(L("Загрузка соматических коек, %"), "som_load")], "icu_now": [(L("Загрузка детской реанимации, %"), "icu_load")]}
     cols = []
     for r in rows:
         if r["active"]:
             cols.append((_heading(r, lang), r["code"]))
-            if r["code"] == "beds_occupied":
-                cols += extra
-    if occupancy and not any(code == "beds_occupied" for _, code in cols):
+            cols += after.get(r["code"], [])
+    if occupancy and not any(code in ("beds_occupied", "som_now") for _, code in cols):
         occ = next((r for r in rows if r["code"] == "beds_occupied"), None)
         if occ:
             cols += [(_heading(occ, lang), "beds_occupied")] + extra
     return cols
 
 
-def questions(c, lang: str = "ru") -> list[dict]:
-    """The switched-on questions as the bot numbers them: number, short name, the full wording, the number of the question it adds to."""
-    rows = [r for r in c.execute("SELECT code, name_ru, name_uz, short_ru, short_uz, parent_code, agg FROM indicators WHERE active=1 ORDER BY sort")]
+def questions(c, lang: str = "ru", old: bool = False) -> list[dict]:
+    """The switched-on questions as the bot numbers them: number, short name, the full wording, the number of the question it adds to. old: the questions of the previous questionnaire, for a period filled in it."""
+    from .db import Q7
+    rows = [r for r in c.execute("SELECT code, name_ru, name_uz, short_ru, short_uz, parent_code, agg, active FROM indicators ORDER BY sort")]
+    if old and not any(r["code"] == "beds_flu" and r["active"] for r in rows):
+        by = {r["code"]: r for r in rows}
+        rows = [by[q[0]] for q in Q7 if q[0] in by]
+    else:
+        rows = [r for r in rows if r["active"]]
     no = {r["code"]: i for i, r in enumerate(rows, 1)}
     return [{"no": i, "code": r["code"], "short": _heading(r, lang), "full": _heading(r, lang, True), "parent": no.get(r["parent_code"], ""), "agg": r["agg"]} for i, r in enumerate(rows, 1)]
 
@@ -182,23 +195,24 @@ def _coverage(c, user, d1: str, d2: str, region_id, district_id, facility_id, la
 def build(c, user, d1: str, d2: str, region_id=None, district_id=None, facility_id=None, lang: str = "ru") -> dict:
     fac, order = _names(c, lang)
     agg = stats.aggregate(c, user, d1, d2, "facility", region_id, district_id, facility_id)
-    cols = columns(c, lang, occupancy=any("beds_occupied" in t for t in agg.values()))
-    qs = questions(c, lang)
+    occ = any("beds_occupied" in t for t in agg.values())
+    old = occ and not any(t["basis"] == "ch" for t in agg.values())
+    cols = columns(c, lang, occupancy=occ, old=old)
+    qs = questions(c, lang, old)
     rows = []
     for fid, t in sorted(agg.items(), key=lambda kv: (fac if lang == "uz" else order).get(kv[0], ("", "", ""))):
         reg, dist, name = fac[fid]
         rows.append({"region": reg, "district": dist, "facility": name, "v": t})
     total = {}
+    raw = {r["code"] for r in c.execute("SELECT code FROM indicators")} | {"beds_flu_occ"}              # only the figures of the reports are added up; everything calculated is counted from the sums
     for r in rows:
         for code, v in r["v"].items():
-            if code not in ("occupancy", "reported") and v is not None:
+            if code in raw and v is not None:
                 total[code] = total.get(code, 0) + v
-    if "beds_occupied" in total:
-        flu = total.get("beds_flu_occ", total.get("beds_flu"))                      # the beds of the facilities that answered about the patients (see stats.derive)
-        total["occupancy"] = round(100 * total["beds_occupied"] / flu, 1) if flu else None
-    else:
-        total["occupancy"] = None
-        total.pop("beds_free", None)
+    if total:
+        stats.derive(total)
+        if total["occupancy"] is None:
+            total.pop("beds_free", None)
     by_region = stats.aggregate(c, user, d1, d2, "region", region_id, district_id, facility_id)
     rnames = {r["id"]: (lat(r["name_uz"]) if lang == "uz" and r["name_uz"] else r["name_ru"]) for r in c.execute("SELECT id, name_ru, name_uz FROM regions")}
     regions = [{"name": rnames[k], "v": v} for k, v in sorted(by_region.items(), key=lambda kv: kv[0])]
@@ -475,12 +489,13 @@ def _forecast_sheet(ws, c, user, d2, region_id, district_id, facility_id, filter
     ws.cell(row=r0, column=1, value=L("Прогноз по декадам месяцев: факт и прогноз")).font = Font(bold=True)
     start = r0 + 2
     heads2 = ["№", L("Месяц"), L("Декада"), L("Статус"), L("Обращения: факт"), L("Обращения: прогноз"), L("Прогноз: от"), L("Прогноз: до"), L("Госпитализации: факт"), L("Госпитализации: прогноз"),
-              L("Прогноз: от"), L("Прогноз: до"), L("Коек для гриппа и ОРВИ"), L("Занято коек"), L("Загрузка: факт, %"), L("Загрузка: прогноз, %"), L("Прогноз: от"), L("Прогноз: до")]
+              L("Прогноз: от"), L("Прогноз: до"), L("Коек для расчёта загрузки"), L("Занято коек"), L("Загрузка: факт, %"), L("Загрузка: прогноз, %"), L("Прогноз: от"), L("Прогноз: до")]
     body2 = []
+    adm = "som_new" if any(x.get("basis") == "ch" for x in r["rows"]) else "visits_flu_inp"             # the admitted: the children in the new questionnaire, the patients with flu in the old one
     for i, x in enumerate(r["rows"], 1):
         f = x["forecast"]
         body2.append([i, dec_name(x), days(x), status(x), None if f else x.get("visits_flu"), x.get("visits_flu") if f else None, x.get("visits_flu_low"), x.get("visits_flu_high"),
-                      None if f else x.get("visits_flu_inp"), x.get("visits_flu_inp") if f else None, x.get("visits_flu_inp_low"), x.get("visits_flu_inp_high"), x.get("beds_flu"), x.get("beds_occupied"),
+                      None if f else x.get(adm), x.get(adm) if f else None, x.get(adm + "_low"), x.get(adm + "_high"), x.get("beds_flu"), x.get("beds_occupied"),
                       None if f else x.get("occupancy"), x.get("occupancy") if f else None, x.get("occupancy_low"), x.get("occupancy_high")])
     end2 = _table(ws, start, heads2, body2, None, [5, 22, 12, 22, 14, 14, 12, 12, 14, 14, 12, 12, 14, 12, 14, 14, 12, 12], 64)
     ws.freeze_panes = None
@@ -491,7 +506,7 @@ def _forecast_sheet(ws, c, user, d2, region_id, district_id, facility_id, filter
                 ws.cell(row=rr, column=j).fill = PatternFill("solid", fgColor="FFF6DD")
                 ws.cell(row=rr, column=j).font = Font(italic=True)
     cats = Reference(ws, min_col=3, min_row=start + 1, max_row=end2)
-    for k, (title, cols, anchor) in enumerate(((L("Обращения: грипп и ОРВИ по декадам"), (5, 6), "A"), (L("Госпитализации: грипп и ОРВИ по декадам"), (9, 10), "I"))):
+    for k, (title, cols, anchor) in enumerate(((L("Обращения: грипп и ОРВИ по декадам"), (5, 6), "A"), (L("Поступившие дети по декадам") if adm == "som_new" else L("Госпитализации: грипп и ОРВИ по декадам"), (9, 10), "I"))):
         ch = _bar(title, False, stacked=True, height=8.5, width=17)
         ch.add_data(Reference(ws, min_col=cols[0], max_col=cols[1], min_row=start, max_row=end2), titles_from_data=True)
         ch.set_categories(cats)

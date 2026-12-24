@@ -1,5 +1,6 @@
-// The Web App of the daily report (opens inside Telegram). One question group per screen, the «of them» questions under their parent, the figures that follow from others are counted by the page,
-// the server checks everything again (the same rules as the chat of the bot). The facility the person reports for is remembered by the server: the page opens it at once, the person may change it.
+// The Web App of the daily report (opens inside Telegram). A block of questions per screen, one question open at a time; above them the living hospital (scene.js) shows what the question is about.
+// A question that has nothing to ask (no beds — nobody lies on them) is 0 by itself; the server checks everything again (the same rules as the chat of the bot).
+// The facility the person reports for is remembered by the server: the page opens it at once, the person may change it.
 // Texts: Russian and Uzbek (Latin); the language is the person's language in the bot.
 (() => {
   "use strict";
@@ -10,52 +11,65 @@
   }
   const $ = id => document.getElementById(id);
   const headEl = $("head"), view = $("app"), dockEl = $("dock"), layer = $("layer"), toastEl = $("toast");
+  const topEl = $("top"), stripEl = $("strip");
+  const dark = () => (W && W.colorScheme && W.initData ? W.colorScheme === "dark" : matchMedia("(prefers-color-scheme:dark)").matches);
   const calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   const TX = {
     ru: {
       outside: "Откройте эту страницу из бота: кнопка «Отправить сводку».", noFac: "За вашим номером не закреплено ни одного учреждения. Обратитесь к администратору.", retry: "Повторить",
       hello: "Здравствуйте, {n}", pickHint: "Выберите учреждение. Оно закрепится за вами: в следующий раз страница откроется сразу на нём, а напоминания придут только по нему.", search: "Найти учреждение",
-      pickFac: "Учреждение", changeFac: "Сменить учреждение", pickDate: "Отчёт за", today: "сегодня", next: "Далее", back: "Назад", check: "Проверить", send: "Отправить", sending: "Отправляем…", more: "ещё {n}",
-      step: "Шаг {a} из {b}", summary: "Проверьте и отправьте", tapEdit: "Нажмите на раздел, чтобы исправить", edit: "Исправить", fixing: "Отчёт за {d} уже отправлен ({t}). Можно исправить числа и отправить снова.",
+      pickFac: "Учреждение", changeFac: "Сменить учреждение", pickDate: "Отчёт за", next: "Далее", back: "Назад", check: "Проверить", send: "Отправить", sending: "Отправляем…", more: "ещё {n}",
+      summary: "Проверьте и отправьте", edit: "Исправить", fixing: "Отчёт за {d} уже отправлен ({t}). Можно исправить числа и отправить снова.",
       locked: "Отчёт за {d} уже отправлен ({t}), исправить его самостоятельно нельзя. Обратитесь к администратору.", returned: "Отчёт возвращён на исправление: {w}",
-      prefill: "Койки подставлены из отчёта за {d}. Если что-то изменилось — поправьте.", auto: "считается само", zero: "нет — пропущено", yday: "вчера", sameAsY: "без изменений", zeroQ: "Нет (0)",
+      sameAsY: "без изменений", zeroQ: "Нет (0)",
       errs: "Проверьте числа", warns: "Обратите внимание", saved: "Отчёт отправлен", savedFix: "Исправления отправлены", thanks: "Спасибо! Данные учтены.", late: "Отчёт принят с опозданием.", close: "Закрыть", again: "Отправить за другой день или учреждение",
       note: "Сообщение для Министерства", noteHint: "Необязательно. Конфиденциально: видит только Министерство.", noteAdd: "Добавить сообщение", noteSent: "Сообщение для Министерства отправлено.",
       pinned: "Учреждение закреплено за вами", pinnedSub: "Напоминания о сводке придут только по нему.", pinnedCard: "Это учреждение закреплено за вами", pinnedCardSub: "В следующий раз страница откроется на нём сразу, а напоминания о несданной сводке придут только по нему. Сменить можно вверху страницы.",
-      fill: "Заполните все поля", ver: "версия {n}", net: "Нет связи. Проверьте интернет и повторите.", ambOver: "Амбулаторных ({a}) больше, чем обращений с гриппом и ОРВИ ({f}). Амбулаторные — часть именно этих {f}, а не всех обращений. Уменьшите амбулаторных или проверьте число обращений с гриппом и ОРВИ выше.", ambHint: "Только из больных гриппом и ОРВИ (выше: {f}), а не из всех обращений",
-      vzFlu: "Койки для гриппа и ОРВИ", vzFluOf: "{a} из {b} ({p}%)", vzShare: "Грипп и ОРВИ среди всех обращений", vzAmb: "Амбулаторно", vzInp: "В стационар", vzLoad: "Загрузка стационара", vzLoadNote: "{a} больных на {b} коек для гриппа",
-      vzNoBeds: "Койки для гриппа не указаны", sevExtreme: "Крайне тяжёлые", sevSevere: "Тяжёлые", sevModerate: "Средней тяжести", sevRest: "Не распределено", vzOver: "по тяжести указано больше, чем лежит в стационаре",
-      vzOut: "Занято {a} + свободно {b} = {c} из {d}", kVisits: "Обращения (грипп, ОРВИ)", kIn: "В стационаре", kLoad: "Загрузка",
-      grp_beds: "Койки", grp_visits: "Обращения за день", grp_inpatients: "Сейчас в стационаре", grp_outcome: "Итог дня", grp_other: "Дополнительно",
-      sub_beds: "Состояние на конец отчётного дня.", sub_visits: "Только за отчётный день.", sub_inpatients: "Все, кто лежит в стационаре сейчас, а не только поступившие сегодня.", sub_outcome: "Выписанные за день и свободные койки для гриппа и ОРВИ.", sub_other: "",
+      fill: "Заполните все поля", ver: "версия {n}", net: "Нет связи. Проверьте интернет и повторите.",
+     
+     
+     
+      grp_other: "Дополнительно",
+     
+      today: "сегодня", yesterday: "вчера", step: "Блок {a} из {b}", zero: "0, спрашивать нечего", tapEdit: "Нажмите на раздел, чтобы исправить",
+      grp_beds: "Койки больницы", grp_visits: "Обращения за день", grp_children: "Детские отделения", grp_icu: "Детская реанимация", grp_pregnant: "Беременные: только грипп и ОРВИ",
+      flow: "{d}, <b>весь день 00:00–24:00</b>", stock: "{d}, <b>ровно в 24:00</b>", fixed: "Койки спрашиваем один раз, потом они подставляются сами",
+      kept: "Койки взяты из отчёта за {d}. Если что-то изменилось, откройте первый блок.", month: "Новый месяц: проверьте, не изменилось ли число коек.", partKept: "Часть коек подставлена из отчёта за {d}. Проверьте их.",
+      whoCount: "Кого считать?", whatCount: "Что считать?", before: "в прошлом отчёте", up: "больше на {n}", down: "меньше на {n}", same: "столько же",
+      fLoad: "Соматические койки заняты", fIcu: "Детская реанимация занята", fFlu: "Грипп и ОРВИ среди обращений", fHeavy: "Тяжёлые, крайне тяжёлые и в реанимации", fLeft: "Выбыло соматических детей за сутки", fExt: "Крайне тяжёлые вне реанимации", of: "{a} из {b}",
     },
     uz: {
       outside: "Bu sahifani botdan oching: «Hisobot yuborish» tugmasi.", noFac: "Raqamingizga birorta ham muassasa biriktirilmagan. Administratorga murojaat qiling.", retry: "Qayta urinish",
       hello: "Assalomu alaykum, {n}", pickHint: "Muassasani tanlang. U sizga biriktiriladi: keyingi safar sahifa darhol shu muassasada ochiladi, eslatmalar ham faqat shu muassasa bo‘yicha keladi.", search: "Muassasani qidirish",
-      pickFac: "Muassasa", changeFac: "Muassasani almashtirish", pickDate: "Hisobot sanasi", today: "bugun", next: "Keyingisi", back: "Orqaga", check: "Tekshirish", send: "Yuborish", sending: "Yuborilmoqda…", more: "yana {n} ta",
-      step: "{a}-qadam / {b}", summary: "Tekshiring va yuboring", tapEdit: "Tuzatish uchun bo‘limni bosing", edit: "Tuzatish", fixing: "{d} uchun hisobot allaqachon yuborilgan ({t}). Sonlarni tuzatib, qayta yuborishingiz mumkin.",
+      pickFac: "Muassasa", changeFac: "Muassasani almashtirish", pickDate: "Hisobot sanasi", next: "Keyingisi", back: "Orqaga", check: "Tekshirish", send: "Yuborish", sending: "Yuborilmoqda…", more: "yana {n} ta",
+      summary: "Tekshiring va yuboring", edit: "Tuzatish", fixing: "{d} uchun hisobot allaqachon yuborilgan ({t}). Sonlarni tuzatib, qayta yuborishingiz mumkin.",
       locked: "{d} uchun hisobot allaqachon yuborilgan ({t}), uni o‘zingiz tuzata olmaysiz. Administratorga murojaat qiling.", returned: "Hisobot tuzatish uchun qaytarilgan: {w}",
-      prefill: "O‘rinlar {d} dagi hisobotdan qo‘yildi. Biror narsa o‘zgargan bo‘lsa, tuzating.", auto: "o‘zi hisoblanadi", zero: "yo‘q — o‘tkazib yuborildi", yday: "kecha", sameAsY: "o‘zgarmagan", zeroQ: "Yo‘q (0)",
+      sameAsY: "o‘zgarmagan", zeroQ: "Yo‘q (0)",
       errs: "Sonlarni tekshiring", warns: "Diqqat qiling", saved: "Hisobot yuborildi", savedFix: "Tuzatishlar yuborildi", thanks: "Rahmat! Ma’lumotlar hisobga olindi.", late: "Hisobot kechikib qabul qilindi.", close: "Yopish", again: "Boshqa kun yoki muassasa uchun yuborish",
       note: "Vazirlikka xabar", noteHint: "Majburiy emas. Maxfiy: faqat Vazirlik ko‘radi.", noteAdd: "Xabar qo‘shish", noteSent: "Vazirlikka xabar yuborildi.",
       pinned: "Muassasa sizga biriktirildi", pinnedSub: "Hisobot haqidagi eslatmalar faqat shu muassasa bo‘yicha keladi.", pinnedCard: "Bu muassasa sizga biriktirildi", pinnedCardSub: "Keyingi safar sahifa darhol shu muassasada ochiladi, topshirilmagan hisobot haqidagi eslatmalar ham faqat shu muassasa bo‘yicha keladi. Sahifaning yuqorisidan almashtirish mumkin.",
-      fill: "Barcha maydonlarni to‘ldiring", ver: "{n}-versiya", net: "Aloqa yo‘q. Internetni tekshirib, qayta urining.", ambOver: "Ambulatoriya ({a}) gripp va ORVI bilan murojaatlardan ({f}) ko‘p. Ambulatoriya — aynan shu {f} tadan bir qismi, barcha murojaatlardan emas. Ambulatoriyani kamaytiring yoki yuqoridagi gripp va ORVI bilan murojaatlar sonini tekshiring.", ambHint: "Faqat gripp va ORVI bilan murojaat qilganlardan (yuqorida: {f}), barcha murojaatlardan emas",
-      vzFlu: "Gripp va ORVI uchun o‘rinlar", vzFluOf: "{b} tadan {a} ({p}%)", vzShare: "Barcha murojaatlar ichida gripp va ORVI", vzAmb: "Ambulatoriya", vzInp: "Statsionarga", vzLoad: "Statsionar bandligi", vzLoadNote: "gripp uchun {b} ta o‘ringa {a} bemor",
-      vzNoBeds: "Gripp uchun o‘rinlar ko‘rsatilmagan", sevExtreme: "O‘ta og‘ir", sevSevere: "Og‘ir", sevModerate: "O‘rta og‘irlikda", sevRest: "Taqsimlanmagan", vzOver: "og‘irlik bo‘yicha statsionarda yotganlardan ko‘p ko‘rsatilgan",
-      vzOut: "Band {a} + bo‘sh {b} = {c} / {d}", kVisits: "Murojaatlar (gripp, ORVI)", kIn: "Statsionarda", kLoad: "Bandlik",
-      grp_beds: "O‘rinlar", grp_visits: "Kun davomidagi murojaatlar", grp_inpatients: "Hozir statsionarda", grp_outcome: "Kun yakuni", grp_other: "Qo‘shimcha",
-      sub_beds: "Hisobot kuni oxiridagi holat.", sub_visits: "Faqat hisobot kuni uchun.", sub_inpatients: "Hozir statsionarda yotgan barcha bemorlar, faqat bugun yotqizilganlar emas.", sub_outcome: "Kun davomida chiqarilganlar va gripp hamda ORVI uchun bo‘sh o‘rinlar.", sub_other: "",
+      fill: "Barcha maydonlarni to‘ldiring", ver: "{n}-versiya", net: "Aloqa yo‘q. Internetni tekshirib, qayta urining.",
+     
+     
+     
+      grp_other: "Qo‘shimcha",
+     
+      today: "bugun", yesterday: "kecha", step: "{a}-blok / {b}", zero: "0, so‘raladigan narsa yo‘q", tapEdit: "Tuzatish uchun bo‘limni bosing",
+      grp_beds: "Shifoxona o‘rinlari", grp_visits: "Kun davomidagi murojaatlar", grp_children: "Bolalar bo‘limlari", grp_icu: "Bolalar reanimatsiyasi", grp_pregnant: "Homiladorlar: faqat gripp va ORVI",
+      flow: "{d}, <b>butun kun 00:00–24:00</b>", stock: "{d}, <b>soat 24:00 da</b>", fixed: "O‘rinlar bir marta so‘raladi, keyin o‘zi qo‘yiladi",
+      kept: "O‘rinlar {d} dagi hisobotdan olindi. Biror narsa o‘zgargan bo‘lsa, birinchi blokni oching.", month: "Yangi oy: o‘rinlar soni o‘zgarmaganini tekshiring.", partKept: "O‘rinlarning bir qismi {d} dagi hisobotdan qo‘yildi. Ularni tekshiring.",
+      whoCount: "Kim hisoblanadi?", whatCount: "Nima hisoblanadi?", before: "oldingi hisobotda", up: "{n} ta ko‘p", down: "{n} ta kam", same: "o‘zgarmagan",
+      fLoad: "Somatik o‘rinlar bandligi", fIcu: "Bolalar reanimatsiyasi bandligi", fFlu: "Murojaatlar ichida gripp va ORVI", fHeavy: "Og‘ir, o‘ta og‘ir va reanimatsiyadagilar", fLeft: "Bir kunda chiqib ketgan somatik bolalar", fExt: "O‘ta og‘ir, reanimatsiyadan tashqarida", of: "{b} tadan {a}",
     },
   };
   let L = "ru";
   const T = (k, o) => String((TX[L][k] ?? TX.ru[k] ?? k)).replace(/\{(\w+)\}/g, (_, n) => (o && o[n] != null ? o[n] : ""));
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const dmy = d => d ? d.split("-").reverse().join(".") : "";
-  const ICON = { beds: "🛏", visits: "🩺", inpatients: "🏥", outcome: "📋", other: "➕" };
-  const SEV = [["extreme", "sevExtreme", "#e0443e"], ["severe", "sevSevere", "#f08a24"], ["moderate", "sevModerate", "#e5b700"]];
+  const ICON = { beds: "🛏", visits: "🩺", children: "🧒", icu: "🫀", pregnant: "🤰", other: "➕" };
 
-  const S = { start: null, fid: 0, date: "", form: null, values: {}, steps: [], step: 0, reach: 0, errors: [], warnings: [], prefilled: "", note: "", sending: false, screen: "load", pinVia: false };
+  const S = { start: null, fid: 0, date: "", form: null, values: {}, steps: [], step: 0, act: "", reach: 0, errors: [], warnings: [], prefilled: "", zeroed: {}, note: "", sending: false, screen: "load", pinVia: false };
 
   // ---------- small helpers: vibration, motion, messages
   const hap = k => {
@@ -68,14 +82,6 @@
   function toast(text, sub, icon) {
     toastEl.innerHTML = `<span>${icon || "📌"}</span><div>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ""}</div>`;
     toastEl.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("on"), 4200);
-  }
-  function roll(el, to, ms = 800) {                                  // a number that counts up to its value
-    if (!el) return;
-    const put = x => { if (el.matches && el.matches("input,textarea")) el.value = String(x); else el.textContent = String(x); };   // an input keeps its text in value, not in textContent
-    if (calm || !isFinite(to)) { put(to); return; }
-    const t0 = performance.now();
-    const tick = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3); put(k < 1 ? Math.round(to * e) : to); if (k < 1) requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
   }
   function confetti() {
     if (calm) return;
@@ -110,15 +116,17 @@
   const byCode = code => Q().find(q => q.code === code);
   const has = code => !!byCode(code);
   const isNum = v => typeof v === "number" && !isNaN(v);
-  // a figure that the page counts itself: the inpatient visits are all the visits with flu minus the ambulatory ones
-  const isAuto = q => q.code === "visits_flu_inp" && has("visits_flu") && has("visits_flu_amb");
-  const forcedZero = q => q.parent && has(q.parent) && S.values[q.parent] === 0;
   const V = c => S.values[c];
+  // nothing to ask: every answer it depends on is 0 (the list comes from the server, the chat of the bot follows the same one)
+  const isZero = q => q.zero.length > 0 && q.zero.every(c => V(c) === 0);
+  // the questions speak about «yesterday»; for an earlier day the date itself stands there
+  const when = text => (S.date === S.start.yesterday ? text : text.replace(L === "uz" ? /\bkecha\b/i : /(^|[^а-яё])вчера(?![а-яё])/i, (m, p) => (L === "uz" ? "" : p) + dmy(S.date).slice(0, 5)));
+  const dayName = () => (S.date === S.start.yesterday ? T("yesterday") : S.date === S.start.today ? T("today") : dmy(S.date).slice(0, 5));
 
   function recalc() {
     for (const q of Q()) {
-      if (isAuto(q)) { const f = V("visits_flu"), a = V("visits_flu_amb"); S.values[q.code] = isNum(f) && isNum(a) && f >= a ? f - a : null; }
-      else if (forcedZero(q)) S.values[q.code] = 0;
+      if (isZero(q)) { S.values[q.code] = 0; S.zeroed[q.code] = true; }
+      else if (S.zeroed[q.code]) { S.zeroed[q.code] = false; S.values[q.code] = null; }      // it was 0 only because of another answer, which has been corrected: asked again
     }
   }
   function buildSteps() {
@@ -131,11 +139,6 @@
   const scoped = () => {
     const codes = new Set(); S.steps.slice(0, S.screen === "summary" ? S.steps.length : S.step + 1).forEach(st => st.qs.forEach(q => codes.add(q.code)));
     const o = {}; for (const [k, v] of Object.entries(S.values)) if (isNum(v) && codes.has(k)) o[k] = v; return o;
-  };
-  const localErrors = () => {
-    const sv = scoped(), e = [], f = sv.visits_flu, a = sv.visits_flu_amb;
-    if (isNum(f) && isNum(a) && a > f) e.push(T("ambOver", { a, f }));
-    return e;
   };
   function calcReach() { let i = 0; while (i < S.steps.length && !stepMissing(S.steps[i])) i++; S.reach = Math.max(S.reach, i); }
 
@@ -155,7 +158,7 @@
   // ---------- frame: screens, header, dock, sheets
   const facName = () => (S.start.facilities.find(f => f.id === S.fid) || {}).name || "";
   const set = (html, dir, grp) => {
-    document.body.className = "g-" + (grp || "hello");
+    document.body.className = "g-" + (grp || "hello") + (dark() ? " dark" : ""); if (S.screen !== "step" && S.screen !== "summary") { topEl.hidden = true; Scene.hide(); }
     view.innerHTML = `<div class="view ${dir === "back" ? "back" : dir === "fade" ? "fade" : ""}">${html}</div>`; window.scrollTo(0, 0);
   };
   const setDock = html => { dockEl.innerHTML = html ? `<div class="in">${html}</div>` : ""; };
@@ -164,12 +167,12 @@
     if (!S.start || !S.fid) { headEl.innerHTML = ""; return; }
     const facs = S.start.facilities.length > 1, dts = S.start.dates.length > 1;
     headEl.innerHTML = `<div class="in"><div class="ctx"><button class="pill fac ${facs ? "" : "fix"}" id="pf"><span>🏥</span><b>${esc(facName())}</b>${facs ? `<span class="chev">▼</span>` : ""}</button>
-      <button class="pill ${dts ? "" : "fix"}" id="pd"><span>📅</span><b>${S.date === S.start.today ? T("today") : dmy(S.date).slice(0, 5)}</b>${dts ? `<span class="chev">▼</span>` : ""}</button></div>
+      <button class="pill ${dts ? "" : "fix"}" id="pd"><span>📅</span><b>${dayName()}${S.date === S.start.yesterday ? ", " + dmy(S.date).slice(0, 5) : ""}</b>${dts ? `<span class="chev">▼</span>` : ""}</button></div>
       ${withProgress ? `<div class="prog" id="pg">${Array.from({ length: S.steps.length + 1 }, (_, i) => `<i data-i="${i}"></i>`).join("")}</div>` : ""}</div>`;
     if (facs) $("pf").onclick = openFacSheet;
     if (dts) $("pd").onclick = openDateSheet;
     const pg = $("pg"); if (pg) pg.onclick = e => { const i = e.target.closest("i[data-i]"); if (i && i.classList.contains("on")) goStep(+i.dataset.i, +i.dataset.i < S.step ? "back" : "fwd"); };
-    paintProg();
+    paintProg(); document.documentElement.style.setProperty("--hh", headEl.offsetHeight + "px");
   }
   function paintProg() {
     const pg = $("pg"); if (!pg) return;
@@ -206,7 +209,7 @@
   }
   function openDateSheet() {
     hap("select");
-    openSheet(`<h2 style="margin-top:4px">${T("pickDate")}</h2><div class="chips" id="dates">${S.start.dates.map(d => `<button class="chip ${d === S.date ? "on" : ""}" data-d="${d}">${d === S.start.today ? T("today") + " · " : ""}${dmy(d).slice(0, 5)}</button>`).join("")}</div>`,
+    openSheet(`<h2 style="margin-top:4px">${T("pickDate")}</h2><div class="chips" id="dates">${S.start.dates.map(d => `<button class="chip ${d === S.date ? "on" : ""}" data-d="${d}">${d === S.start.yesterday ? T("yesterday") + " · " : d === S.start.today ? T("today") + " · " : ""}${dmy(d).slice(0, 5)}</button>`).join("")}</div>`,
       () => document.querySelectorAll("#dates .chip").forEach(b => b.onclick = () => { closeSheet(); if (b.dataset.d !== S.date) { S.date = b.dataset.d; openForm("fade"); } }));
   }
 
@@ -239,7 +242,7 @@
     view.innerHTML = `<div class="skel"><i></i><i></i><i></i></div>`;
     const r = await api("form", { facility_id: S.fid, date: S.date });
     if (!r.ok) { if (S.start.facilities.length > 1) { toast(r.error, "", "⚠️"); S.fid = 0; return pickScreen(false); } return showMessage(r.error, () => openForm(dir)); }
-    S.form = r.data; S.errors = []; S.warnings = []; S.prefilled = ""; S.note = ""; S.reach = 0;
+    S.form = r.data; S.errors = []; S.warnings = []; S.prefilled = ""; S.note = ""; S.reach = 0; S.zeroed = {};
     if (S.form.exists && !S.form.can_edit) return showMessage(T("locked", { d: dmy(S.date), t: S.form.sent }), () => (S.start.facilities.length > 1 ? pickScreen(false) : location.reload()));
     S.values = {};
     for (const q of Q()) S.values[q.code] = null;
@@ -247,71 +250,75 @@
     else {
       const draft = loadDraft();
       if (draft) Object.assign(S.values, draft);
-      else if (S.form.prev_date) {                                   // the beds are the same as yesterday most of the time: offered, not forced
-        for (const q of Q()) if (q.grp === "beds" && isNum(S.form.prev[q.code])) S.values[q.code] = S.form.prev[q.code];
-        if (Q().some(q => q.grp === "beds" && isNum(S.values[q.code]))) S.prefilled = S.form.prev_date;
-      }
+      else for (const c of S.start.passport) if (has(c) && isNum((S.form.beds_date ? S.form.beds : S.form.prev)[c])) S.values[c] = (S.form.beds_date ? S.form.beds : S.form.prev)[c];      // the beds are asked once
     }
-    recalc(); buildSteps(); S.step = 0; calcReach(); S.pinVia = !!(S.form.pin && S.form.pin.via_region);
+    const beds = S.start.passport.filter(has), full = beds.length > 0 && beds.every(c => isNum(S.values[c]));
+    recalc(); buildSteps(); calcReach();
+    S.first0 = S.step = !S.form.exists && full && S.form.beds_date && !S.form.beds_check && S.steps[0].grp === "beds" ? 1 : 0;                  // the beds are known: straight to the questions of the day
+    S.prefilled = S.form.exists ? "" : S.step ? T("kept", { d: dmy(S.form.beds_date) }) : S.form.beds_check ? T("month") : beds.some(c => isNum(S.values[c])) && S.form.prev_date ? T("partKept", { d: dmy(S.form.prev_date) }) : ""; S.pinVia = !!(S.form.pin && S.form.pin.via_region);
     if (S.form.pin && S.form.pin.changed && S.form.pin.via_region) { toast(T("pinned"), T("pinnedSub"), "📌"); hap("ok"); }
     if (W) { try { W.enableClosingConfirmation(); } catch (e) { /* old client */ } }
     stepScreen(dir === "fade" ? "fade" : "fwd"); scheduleValidate();
   }
-  function goStep(i, dir) { S.step = i; S.errors = []; S.warnings = []; if (i >= S.steps.length) summaryScreen(); else stepScreen(dir || "fwd"); scheduleValidate(); }
+  function goStep(i, dir) { S.step = i; S.act = ""; S.errors = []; S.warnings = []; if (i >= S.steps.length) summaryScreen(); else stepScreen(dir || "fwd"); scheduleValidate(); }
 
-  // ---------- one field
-  const depthOf = (q, codes) => { let d = 0, p = q.parent; while (p && codes.has(p)) { d++; p = (byCode(p) || {}).parent; } return d; };
-  // the text under a question; for the ambulatory visits it names the figure they are a part of (people took them for a part of ALL visits)
-  const hintOf = q => q.code === "visits_flu_amb" && has("visits_flu") ? T("ambHint", { f: isNum(V("visits_flu")) ? V("visits_flu") : "—" }) : (q.hint || "");
-  function fieldHtml(q, depth) {
-    const auto = isAuto(q), off = forcedZero(q), v = V(q.code), pv = S.form.prev[q.code], hasPrev = isNum(pv) && !!S.form.prev_date, fixed = auto || off;
-    const chips = fixed ? "" : `<div class="qc">${hasPrev ? `<button type="button" data-q="${pv}">${T("yday")}: ${pv}</button>` : ""}${hasPrev && pv === 0 ? "" : `<button type="button" data-q="0">${T("zeroQ")}</button>`}</div>`;
-    return `<div class="field ${depth ? "sub" : ""} ${auto ? "auto" : ""} ${off ? "off" : ""} ${isNum(v) ? "filled" : "empty"}" id="f-${q.code}"><div class="fl"><label for="i-${q.code}">${esc(q.name)}</label><span class="tick">✓</span></div>
-      <div class="fi">${fixed ? "" : `<button type="button" class="stp" data-s="-1" data-c="${q.code}" tabindex="-1" aria-label="−1">−</button>`}<input id="i-${q.code}" data-c="${q.code}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" ${fixed ? "readonly" : ""} value="${isNum(v) ? v : ""}" placeholder="${fixed ? "—" : "0"}">${fixed ? "" : `<button type="button" class="stp" data-s="1" data-c="${q.code}" tabindex="-1" aria-label="+1">+</button>`}</div>
-      ${chips}<div class="delta" id="d-${q.code}"></div>${auto ? `<div class="hint">${T("auto")}</div>` : off ? `<div class="hint">${T("zero")}</div>` : hintOf(q) ? `<div class="hint">${esc(hintOf(q))}</div>` : ""}</div>`;
-  }
-  // the questions of a screen: «of them» questions are indented under their parent; a block with its own «of them» questions (the severity of the patients) is a card of its own
-  function fieldsHtml(qs) {
-    const codes = new Set(qs.map(q => q.code)); let html = "", open = false;
-    for (const q of qs) {
-      const d = depthOf(q, codes), block = d === 1 && SEV.some(s => s[0] === q.code) && qs.some(x => x.parent === q.code);
-      if (open && d <= 1) { html += "</div>"; open = false; }
-      if (block) { html += `<div class="blk tone-${q.code}">`; open = true; }
-      html += fieldHtml(q, block ? 0 : d > 1 ? d - 1 : d);
-    }
-    return html + (open ? "</div>" : "");
+  // ---------- one question: a line with its answer; the open one has its full text, the field and the rule of who is counted
+  const ruleHtml = q => (q.hint ? `<div class="rule">${q.hint.split("\n").map(l => { const y = l.startsWith("✅"), n = l.startsWith("❌"); return y || n ? `<div><span class="${y ? "y" : "n"}">${y ? "✓" : "✕"}</span><span>${esc(l.replace(/^(✅|❌)\s*/u, ""))}</span></div>` : `<div><span></span><span>${esc(l)}</span></div>`; }).join("")}</div>` : "");
+  function qHtml(q, no) {
+    const v = V(q.code);
+    return `<section class="q ${q.parent && has(q.parent) ? "sub" : ""}" id="f-${q.code}"><button type="button" class="qh" data-open="${q.code}"><span class="no">${no}</span><span class="nm"></span><span class="val"></span></button>
+      <div class="qb"><div class="fi"><button type="button" class="stp" data-s="-1" data-c="${q.code}" tabindex="-1" aria-label="−1">−</button><input id="i-${q.code}" data-c="${q.code}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" aria-label="${esc(when(q.name))}" value="${isNum(v) ? v : ""}" placeholder="0"><button type="button" class="stp" data-s="1" data-c="${q.code}" tabindex="-1" aria-label="+1">+</button></div>
+      <div class="qc"><button type="button" data-q="0">${T("zeroQ")}</button></div><div class="delta" id="d-${q.code}"></div>${ruleHtml(q)}</div></section>`;
   }
 
   function stepScreen(dir) {
     S.screen = "step";
-    const st = S.steps[S.step], total = S.steps.length;
+    const st = S.steps[S.step], total = S.steps.length, first = Q().filter(q => !S.start.passport.includes(q.code));
     backBtn(S.step > 0 ? () => goStep(S.step - 1, "back") : null);
     const banner = S.form.returned ? `<div class="msg warn">${T("returned", { w: esc(S.form.returned) })}</div>` : S.form.exists ? `<div class="msg info">${T("fixing", { d: dmy(S.date), t: esc(S.form.sent) })}</div>` : "";
-    set(`<div class="hero"><span class="stp-no">${T("step", { a: S.step + 1, b: total })}</span><span class="ic">${ICON[st.grp]}</span><h1>${T("grp_" + st.grp)}</h1><p>${T("sub_" + st.grp)}</p></div>
-      ${S.step === 0 ? banner + (S.prefilled ? `<div class="msg info">${T("prefill", { d: dmy(S.prefilled) })}</div>` : "") : ""}
-      <div id="msgs"></div><div class="viz" id="viz"></div><div class="rise">${fieldsHtml(st.qs)}</div>`, dir, st.grp);
+    const notes = S.step === S.first0 ? banner + (S.prefilled ? `<div class="msg info">${esc(S.prefilled)}</div>` : "") : "";
+    set(`<div class="row-t"><h1>${T("grp_" + st.grp)}</h1><span class="hint">${T("step", { a: S.step + 1, b: total })}</span></div>${notes}<div id="msgs"></div><div>${st.qs.map((q, i) => qHtml(q, st.grp === "beds" ? i + 1 : first.indexOf(q) + 1)).join("")}</div>`, dir, st.grp);
     setDock(`${S.step > 0 ? `<button class="btn ghost" id="bk">${T("back")}</button>` : ""}<button class="btn" id="nx"></button>`);
-    paintHead(true);
+    paintHead(true); topEl.hidden = false; topEl.classList.remove("free");
     const bk = $("bk"); if (bk) bk.onclick = () => goStep(S.step - 1, "back");
     $("nx").onclick = next;
-    st.qs.forEach(q => paintField(q.code));
-    paintMessages(); paintDock(); paintViz();
-    const first = view.querySelector(".field input:not([readonly])"); if (first && !isNum(V(first.dataset.c)) && !calm) setTimeout(() => first.focus({ preventScroll: true }), 420);
+    const ask = st.qs.filter(q => !isZero(q)), open = ask.find(q => !isNum(V(q.code))) || (dir === "back" ? ask[ask.length - 1] : ask[0]);
+    paintMessages(); openQ(open ? open.code : "", false); paintDock();
+  }
+  // opens one question: its text and field, the camera of the hospital, the line about the time it asks about
+  function openQ(code, focus) {
+    S.act = code; const st = S.steps[S.step], q = byCode(code);
+    st.qs.forEach(x => paintField(x.code));
+    if (!q) { topEl.hidden = true; return; }
+    $("d-" + code).after($("msgs"));                 // what is wrong is said right under the number that was typed: on a small phone there is no other place that is sure to be seen
+    Scene.show(code, S.values); paintStrip(q);
+    const i = $("i-" + code), f = $("f-" + code);
+    if (focus && i) i.focus({ preventScroll: true });
+    if (focus && f) setTimeout(() => reveal(f), 60);
+  }
+  const reveal = el => { const top = topEl.getBoundingClientRect().bottom, r = el.getBoundingClientRect(); if (r.top < top + 6 || r.top > top + 90) window.scrollBy({ top: r.top - top - 8, behavior: calm ? "auto" : "smooth" }); };   // right under the hospital: with the keyboard open there is no other room
+  function paintStrip(q) {
+    stripEl.classList.toggle("bad", S.errors.length > 0);
+    if (S.errors.length) { stripEl.innerHTML = `<span>⚠️</span><span>${esc(S.errors[0])}</span>`; return; }              // with the keyboard open only this line and the field are seen
+    const day = `<svg class="clock ${q.flow ? "day" : ""}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 12V7"/><path class="m" d="M12 12V5"/></svg>`;
+    stripEl.innerHTML = S.start.passport.includes(q.code) ? `<span>🛏</span><span>${T("fixed")}</span>` : ICON[q.grp] ? day + `<span>${T(q.flow ? "flow" : "stock", { d: dayName() })}</span>` : "";
+    if (Scene.has(q.code)) { stripEl.insertAdjacentHTML("beforeend", `<button type="button" class="who">${T(q.grp === "beds" || q.code === "beds_reserve" ? "whatCount" : "whoCount")}</button>`); stripEl.querySelector(".who").onclick = () => { hap("select"); Scene.tell(); }; }
   }
 
   // events of the fields (one listener for the whole screen)
   view.addEventListener("input", e => {
-    const i = e.target; if (!i.matches || !i.matches(".field input")) return;
+    const i = e.target; if (!i.matches || !i.matches(".q input")) return;
     const code = i.dataset.c, digits = i.value.replace(/\D/g, "").slice(0, 7);
     S.values[code] = digits === "" ? null : parseInt(digits, 10);
     if (i.value !== digits) i.value = digits === "" ? "" : String(S.values[code]);
     changed();
   });
-  view.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches && e.target.matches(".field input")) { e.preventDefault(); focusNext(e.target); } });
-  view.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(".field input")) setTimeout(() => { try { e.target.closest(".field").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); } catch (x) { /* nothing */ } }, 280); });
+  view.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches && e.target.matches(".q input")) { e.preventDefault(); next(); } });
+  view.addEventListener("focusin", e => { if (e.target.matches && e.target.matches(".q input")) setTimeout(() => { const f = e.target.closest(".q"); if (f) reveal(f); }, 320); });      // after the keyboard has come up
   view.addEventListener("click", e => {
     const q = e.target.closest && e.target.closest(".qc button");
-    if (q) { hap("select"); setValue(q.closest(".field").id.slice(2), +q.dataset.q); }
+    if (q) { hap("select"); setValue(q.closest(".q").id.slice(2), +q.dataset.q); }
+    const o = e.target.closest && e.target.closest("[data-open]"); if (o && o.dataset.open !== S.act && !isZero(byCode(o.dataset.open))) { hap("select"); openQ(o.dataset.open, true); }
     const g = e.target.closest && e.target.closest(".sg"); if (g) { hap("select"); goStep(+g.dataset.s, "back"); }
   });
   let holdT = 0, holdI = 0;                                          // «+» and «−»: a tap changes by one, holding the button runs faster
@@ -330,120 +337,74 @@
     changed();
   }
   function changed() {
-    recalc(); calcReach(); syncFields(); saveDraft(); S.steps[S.step].qs.forEach(q => paintField(q.code)); paintMessages(); paintDock(); paintViz(); paintProg(); scheduleValidate();
-  }
-  function focusNext(cur) {
-    const all = [...view.querySelectorAll(".field input:not([readonly])")], i = all.indexOf(cur);
-    if (i >= 0 && i < all.length - 1) all[i + 1].focus(); else { cur.blur(); const nx = $("nx"); if (nx) nx.click(); }
-  }
-  // the fields that depend on others (zero by the parent, counted by the page) follow without redrawing the screen
-  function syncFields() {
-    for (const q of S.steps[S.step].qs) {
-      const el = $("i-" + q.code), box = $("f-" + q.code); if (!el || el === document.activeElement) continue;
-      const v = V(q.code), off = forcedZero(q), nv = isNum(v) ? String(v) : "";
-      if (el.value !== nv) { if (isAuto(q) && isNum(v)) roll(el, v, 450); else el.value = nv; }
-      el.readOnly = isAuto(q) || off; box.classList.toggle("off", off);
-      const h = box.querySelector(".hint");
-      if (!isAuto(q)) { if (off) { if (h) h.textContent = T("zero"); else box.insertAdjacentHTML("beforeend", `<div class="hint">${T("zero")}</div>`); } else if (h) h.textContent = hintOf(q); else if (hintOf(q)) box.insertAdjacentHTML("beforeend", `<div class="hint">${esc(hintOf(q))}</div>`); }
-    }
+    recalc(); calcReach(); saveDraft(); S.steps[S.step].qs.forEach(q => paintField(q.code)); paintMessages(); paintDock(); paintProg(); Scene.update(S.values); scheduleValidate();
   }
   function paintField(code) {
-    const box = $("f-" + code); if (!box) return;
-    const v = V(code), pv = S.form.prev[code], d = $("d-" + code);
-    box.classList.toggle("filled", isNum(v)); box.classList.toggle("empty", !isNum(v));
-    box.classList.toggle("bad", (code === "visits_flu_amb" || code === "visits_flu") && localErrors().length > 0);
-    if (d) {
-      if (isNum(v) && isNum(pv) && S.form.prev_date && !isAuto(byCode(code))) { const x = v - pv; d.innerHTML = `${T("yday")}: <b>${pv}</b> · ${x === 0 ? T("sameAsY") : `<b>${x > 0 ? "▲ +" : "▼ "}${x}</b>`}`; } else d.innerHTML = "";
-    }
+    const box = $("f-" + code), q = byCode(code); if (!box) return;
+    const v = V(code), pv = S.form.prev[code], d = $("d-" + code), off = isZero(q), act = S.act === code, el = $("i-" + code);
+    box.classList.toggle("filled", isNum(v)); box.classList.toggle("act", act); box.classList.toggle("off", off);
+    box.querySelector(".nm").textContent = act || !q.short ? when(q.name) : q.short;
+    box.querySelector(".val").textContent = off ? T("zero") : isNum(v) ? v.toLocaleString("ru-RU") : ""; box.querySelector(".val").classList.toggle("hint", off);
+    if (el !== document.activeElement && el.value !== (isNum(v) ? String(v) : "")) el.value = isNum(v) ? v : "";
+    const x = isNum(v) && isNum(pv) && S.form.prev_date ? v - pv : null;                 // compared only after the answer: a number offered in advance is copied, not counted
+    d.innerHTML = x == null ? "" : `${T("before")}: <b>${pv}</b> · ${x === 0 ? T("same") : T(x > 0 ? "up" : "down", { n: Math.abs(x) })}`;
   }
   function paintMessages() {
     const m = $("msgs"); if (!m) return;
-    const errs = [...localErrors(), ...S.errors], html = (errs.length ? `<div class="msg err"><b>${T("errs")}</b>${errs.map(esc).join("<br>")}</div>` : "") + (S.warnings.length ? `<div class="msg warn"><b>${T("warns")}</b>${S.warnings.map(esc).join("<br>")}</div>` : "");
+    const errs = S.errors, html = (errs.length ? `<div class="msg err"><b>${T("errs")}</b>${errs.map(esc).join("<br>")}</div>` : "") + (S.warnings.length ? `<div class="msg warn"><b>${T("warns")}</b>${S.warnings.map(esc).join("<br>")}</div>` : "");
     if (m.dataset.h !== html) { m.dataset.h = html; m.innerHTML = html; }
+    const q = S.screen === "step" && byCode(S.act); if (q) paintStrip(q);
+  }
+  // the question to go to after the open one: the next empty one, else the first empty one of the block, else null (the block is done)
+  function after() {
+    const qs = S.steps[S.step].qs.filter(q => !isZero(q)), i = qs.findIndex(q => q.code === S.act), empty = q => !isNum(V(q.code));
+    return qs.slice(i + 1).find(empty) || qs.slice(0, Math.max(i, 0)).find(empty) || null;
   }
   function paintDock() {
     const nx = $("nx"); if (!nx || S.screen !== "step") return;
-    const st = S.steps[S.step], last = S.step === S.steps.length - 1, miss = stepMissing(st), bad = S.errors.length || localErrors().length;
-    nx.textContent = (last ? T("check") : T("next")) + (miss ? ` · ${T("more", { n: miss })}` : "");
-    nx.classList.toggle("soft", !!(miss || bad)); nx.classList.toggle("go", !miss && !bad);
+    const st = S.steps[S.step], last = S.step === S.steps.length - 1, miss = stepMissing(st), here = !isNum(V(S.act)), bad = S.errors.length > 0;
+    nx.textContent = !miss && last ? T("check") : T("next") + (miss ? ` · ${T("more", { n: miss })}` : "");
+    nx.classList.toggle("soft", here || bad); nx.classList.toggle("go", !miss && !bad);
   }
+  const shake = el => { if (!el || calm) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); };
   function next() {
-    const st = S.steps[S.step], miss = st.qs.find(q => !isNum(V(q.code)));
-    if (miss || S.errors.length || localErrors().length) {            // not blocked: the page shows what is missing and shakes it
-      hap("warn");
-      const box = miss ? $("f-" + miss.code) : $("msgs"); if (box) { box.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); if (miss && !calm) { box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake"); } if (miss) { const i = box.querySelector("input"); if (i && !i.readOnly) setTimeout(() => i.focus({ preventScroll: true }), 300); } }
-      return;
-    }
-    hap("select"); goStep(S.step + 1, "fwd");
+    if (!isNum(V(S.act)) && S.act) { hap("warn"); const i = $("i-" + S.act); shake($("f-" + S.act)); if (i) i.focus({ preventScroll: true }); return; }
+    const q = after();
+    if (q) { hap("light"); return openQ(q.code, true); }
+    if (S.errors.length) { hap("warn"); $("msgs").scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" }); shake($("msgs")); return; }        // the block has a contradiction: said here, not at the end
+    hap("select"); if (document.activeElement) document.activeElement.blur(); goStep(S.step + 1, "fwd");
   }
 
-  // ---------- the pictures that follow the figures
-  const pct = (a, b) => (b > 0 ? Math.round(100 * a / b) : 0);
-  const vizBuild = {
-    beds: () => ({ k: "beds", html: `<div class="vz-t"><span>${T("vzFlu")}</span><b id="vz-a"></b></div><div class="meter"><i class="c1" id="vz-m"></i></div>`, apply() {
-      const f = V("beds_flu"), t = V("beds_total"), ok = isNum(f) && isNum(t) && t > 0;
-      if (ok) { $("vz-a").textContent = T("vzFluOf", { a: f, b: t, p: pct(f, t) }); $("vz-m").style.width = Math.min(100, pct(f, t)) + "%"; }
-      return ok;
-    } }),
-    visits: () => ({ k: "visits", html: `<div class="vz-t"><span>${T("vzShare")}</span><b id="vz-a"></b></div><div class="meter"><i class="c1" id="vz-m"></i></div>
-      <div id="vz-s" style="margin-top:14px"><div class="meter"><i class="c1" id="vz-m1"></i><i id="vz-m2" style="background:#f59e0b"></i></div><div class="legend"><span style="--c:var(--g1)">${T("vzAmb")}: <b id="vz-l1"></b></span><span style="--c:#f59e0b">${T("vzInp")}: <b id="vz-l2"></b></span></div></div>`, apply() {
-      const v = V("visits"), f = V("visits_flu"), a = V("visits_flu_amb"), ok = isNum(v) && isNum(f) && v > 0;
-      if (ok) { $("vz-a").textContent = T("vzFluOf", { a: f, b: v, p: pct(f, v) }); $("vz-m").style.width = Math.min(100, pct(f, v)) + "%"; }
-      const sp = isNum(f) && isNum(a) && f > 0 && a <= f; $("vz-s").style.display = sp ? "" : "none";
-      if (sp) { $("vz-m1").style.width = pct(a, f) + "%"; $("vz-m2").style.width = (100 - pct(a, f)) + "%"; $("vz-l1").textContent = a; $("vz-l2").textContent = f - a; }
-      return ok || sp;
-    } }),
-    inpatients: () => ({ k: "inp", html: `<div class="gauge"><div class="ring"><svg viewBox="0 0 100 100" width="96" height="96"><circle class="bg" cx="50" cy="50" r="42"/><circle class="fg" id="vz-r" cx="50" cy="50" r="42"/></svg><div class="num" id="vz-p">—</div></div>
-      <div class="txt"><b>${T("vzLoad")}</b><span id="vz-n"></span></div></div>
-      <div id="vz-sv" style="margin-top:14px"><div class="meter" id="vz-sm"></div><div class="legend" id="vz-sl"></div></div>`, apply() {
-      const L0 = V("beds_occupied"), fl = V("beds_flu"), okL = isNum(L0), okF = isNum(fl) && fl > 0;
-      const p = okL && okF ? Math.round(100 * L0 / fl) : null, r = $("vz-r");
-      r.style.strokeDashoffset = String(263.9 * (1 - Math.min(100, p || 0) / 100)); r.style.setProperty("--rc", p == null ? "var(--line)" : p > 100 ? "var(--bad)" : p >= 80 ? "var(--warn)" : "var(--g1)");
-      $("vz-p").textContent = p == null ? "—" : p + "%"; $("vz-n").textContent = okL && okF ? T("vzLoadNote", { a: L0, b: fl }) : okL ? T("vzNoBeds") : "";
-      const sev = SEV.filter(s => has(s[0])).map(s => [s[1], s[2], V(s[0]) || 0]), sum = sev.reduce((a, s) => a + s[2], 0), base = Math.max(okL ? L0 : 0, sum);
-      $("vz-sv").style.display = okL && base > 0 ? "" : "none";
-      if (okL && base > 0) {
-        const rest = Math.max(0, L0 - sum), parts = [...sev, ["sevRest", "var(--line)", rest]];
-        const m = $("vz-sm"); if (m.children.length !== parts.length) m.innerHTML = parts.map(() => `<i></i>`).join("");
-        parts.forEach((s, i) => { m.children[i].style.background = s[1]; m.children[i].style.width = (100 * s[2] / base) + "%"; });
-        $("vz-sl").innerHTML = parts.filter(s => s[2] > 0 || s[0] !== "sevRest").map(s => `<span style="--c:${s[1]}">${T(s[0])}: <b>${s[2]}</b></span>`).join("") + (sum > L0 ? `<span style="--c:var(--bad);color:var(--bad)">⚠ ${T("vzOver")}</span>` : "");
-      }
-      return okL || p != null;
-    } }),
-    outcome: () => ({ k: "out", html: `<div class="vz-t"><span id="vz-a"></span></div><div class="meter"><i class="c1" id="vz-m1"></i><i id="vz-m2" style="background:#16a36a"></i></div>`, apply() {
-      const o = V("beds_occupied"), f = V("beds_vacant"), fl = V("beds_flu"), ok = isNum(o) && isNum(f) && isNum(fl) && Math.max(fl, o + f) > 0;
-      if (ok) { const base = Math.max(fl, o + f); $("vz-a").textContent = T("vzOut", { a: o, b: f, c: o + f, d: fl }); $("vz-m1").style.width = (100 * o / base) + "%"; $("vz-m2").style.width = (100 * f / base) + "%"; }
-      return ok;
-    } }),
-  };
-  function paintViz() {
-    const el = $("viz"); if (!el) return;
-    const mk = vizBuild[S.steps[S.step].grp]; if (!mk) { el.style.display = "none"; return; }
-    const b = mk();
-    if (el.dataset.k !== b.k) { el.dataset.k = b.k; el.innerHTML = b.html; el.style.display = "none"; }
-    const ok = b.apply();
-    if (ok && el.style.display === "none") { el.style.display = ""; requestAnimationFrame(() => requestAnimationFrame(() => b.apply())); }    // the first draw grows from nothing
-    else if (!ok) el.style.display = "none";
+  // the figures the hospital does not have to count: shown to the person at the end, so a wrong number is seen at once
+  function factsHtml() {
+    const n = c => V(c) || 0, p = (a, b) => (b > 0 ? Math.round(100 * a / b) : null), beds = n("beds_som") + n("beds_reserve"), kids = n("som_now") + n("icu_som"), pv = S.form.prev, prevDay = S.form.prev_date && Date.parse(S.date) - Date.parse(S.form.prev_date) === 864e5;
+    const row = (label, val, share, col, bad) => `<div class="fact ${bad ? "bad" : ""}"><div class="t"><span>${label}</span><b>${val}</b></div>${share == null ? "" : `<div class="meter"><i style="width:${Math.min(100, share)}%;--mc:${col}"></i></div>`}</div>`;
+    const load = x => (x > 100 ? "var(--bad)" : x >= 85 ? "var(--warn)" : "var(--ok)"), out = [];
+    const f = p(n("visits_flu"), n("visits")), a = p(n("som_now"), beds), b = p(n("icu_now"), n("beds_icu_ch")), h = n("som_severe") + n("som_extreme") + n("icu_som");
+    if (has("visits_flu") && f != null) out.push(row(T("fFlu"), f + "%", f, "#f59e0b"));
+    if (has("som_now") && a != null) out.push(row(T("fLoad"), `${a}% · ${T("of", { a: n("som_now"), b: beds })}`, a, load(a)));
+    if (has("icu_now") && b != null) out.push(row(T("fIcu"), `${b}% · ${T("of", { a: n("icu_now"), b: n("beds_icu_ch") })}`, b, load(b)));
+    if (has("som_now") && kids) out.push(row(T("fHeavy"), T("of", { a: h, b: kids })));
+    if (prevDay && isNum(pv.som_now) && isNum(pv.icu_som) && isNum(V("som_new"))) { const left = pv.som_now + pv.icu_som + n("som_new") - kids; out.push(row(T("fLeft"), left, null, "", left < 0)); }
+    if (n("som_extreme")) out.push(row(T("fExt"), n("som_extreme"), null, "", true));
+    return out.length ? `<div class="facts">${out.join("")}</div>` : "";
   }
 
   // ---------- the check before sending
   function summaryScreen() {
     S.screen = "summary"; S.step = S.steps.length - 1; backBtn(() => goStep(S.steps.length - 1, "back"));
-    const f = V("visits_flu"), o = V("beds_occupied"), fl = V("beds_flu"), p = isNum(o) && isNum(fl) && fl > 0 ? Math.round(100 * o / fl) : null;
-    const kp = [[has("visits_flu") && isNum(f) ? f : null, "kVisits", ""], [has("beds_occupied") && isNum(o) ? o : null, "kIn", ""], [p, "kLoad", "%"]].filter(k => k[0] != null);
     const sums = S.steps.map((st, i) => `<div class="sg g-${st.grp}" data-s="${i}"><div class="gh"><span>${ICON[st.grp]}</span>${T("grp_" + st.grp)}<span class="ed">✎ ${T("edit")}</span></div>
-      ${st.qs.map(q => `<div class="r ${q.parent && has(q.parent) ? "s" : ""}"><span>${esc(q.name)}</span><b>${isNum(V(q.code)) ? V(q.code) : "—"}</b></div>`).join("")}</div>`).join("");
+      ${st.qs.map(q => `<div class="r ${q.parent && has(q.parent) ? "s" : ""}"><span>${esc(q.short || q.name)}</span><b>${isNum(V(q.code)) ? V(q.code) : "—"}</b></div>`).join("")}</div>`).join("");
     const noteOn = S.start.note.enabled;
-    set(`<div class="rise"><div class="hero"><span class="ic">📝</span><h1>${T("summary")}</h1><p>${esc(facName())} · ${dmy(S.date)}</p></div>
-      ${kp.length ? `<div class="kpis">${kp.map(k => `<div class="kpi"><b data-to="${k[0]}" data-u="${k[2]}">0${k[2]}</b><small>${T(k[1])}</small></div>`).join("")}</div>` : `<div></div>`}
-      <div id="msgs"></div><div>${sums}</div><p class="hint" style="text-align:center">${T("tapEdit")}</p>
+    set(`<div class="rise"><div class="row-t"><h1>${T("summary")}</h1><span class="hint">${dayName()}</span></div><p class="hint">${esc(facName())} · ${dmy(S.date)}</p>
+            <div id="msgs"></div>${factsHtml()}<div>${sums}</div><p class="hint" style="text-align:center">${T("tapEdit")}</p>
       ${noteOn ? `<div class="card"><h3 style="margin:0 0 6px">${T("note")}</h3><p class="hint">${T("noteHint")}</p><textarea id="note" maxlength="${S.start.note.max}" placeholder="${esc(T("noteAdd"))}">${esc(S.note)}</textarea></div>` : ""}</div>`, "fwd", "sum");
     setDock(`<button class="btn ghost" id="bk">${T("edit")}</button><button class="btn go" id="nx">${T("send")}</button>`);
     paintHead(true);
     $("bk").onclick = () => goStep(0, "back");
     $("nx").onclick = submit;
     const n = $("note"); if (n) n.oninput = () => { S.note = n.value; };
-    view.querySelectorAll(".kpi b").forEach(b => { const u = b.dataset.u || ""; if (calm) { b.textContent = b.dataset.to + u; return; } const to = +b.dataset.to, t0 = performance.now(); const tick = t => { const k = Math.min(1, (t - t0) / 900); b.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))) + u; if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+topEl.hidden = !has("som_now"); topEl.classList.add("free"); stripEl.innerHTML = ""; if (has("som_now")) Scene.all(S.values);
     S.errors = []; paintMessages();
   }
 
@@ -475,7 +436,7 @@
     const r = await api("start", {});
     if (!r.ok) return showMessage(r.error, boot);
     S.start = r.data; L = S.start.lang === "uz" ? "uz" : "ru"; document.documentElement.lang = L;
-    S.date = S.start.today;
+    S.date = S.start.dates[0]; document.body.classList.toggle("dark", dark()); Scene.mount($("stage"), L);
     if (!S.start.facilities.length) return showMessage(T("noFac"));
     S.fid = S.start.facilities.some(f => f.id === S.start.current) ? S.start.current : 0;      // the facility of the person is opened at once
     if (S.fid) return openForm("fade");

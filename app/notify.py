@@ -64,7 +64,7 @@ def run_due(at=None, force: bool = False, dry: bool = False) -> list[dict]:
     res: list[dict] = []
     try:
         st = all_settings(c)
-        d = at.date().isoformat()
+        d = reports.due_day(st, at.date()).isoformat()             # the day the reports are collected for: yesterday when the deadline is on the next morning
         if st["remind_enabled"] != "1" and not (force or dry):
             return []
         weekday_ok = str(at.isoweekday()) in st["remind_weekdays"].split(",")

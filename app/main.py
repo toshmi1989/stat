@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, messages as msgs, forecast, notify, people, report_doc, reports, rules, stats, tg, tgapp, xlsx_import
+from . import auth, backup, bot, broadcast, coverage, editor, ems, exports, messages as msgs, forecast, notify, people, q8, report_doc, reports, rules, stats, tg, tgapp, xlsx_import
 from .db import all_settings, audit, connect, delete_facilities, delete_reports, init_db, now, now_dt, today, tx
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -161,10 +161,19 @@ def q_int(v):
     return int(v) if v not in (None, "", "0") and str(v).isdigit() else None
 
 
+def due_day() -> str:
+    """The day the reports are collected for now: today, or yesterday when they come in the next morning."""
+    c = connect()
+    try:
+        return reports.due_day(all_settings(c)).isoformat()
+    finally:
+        c.close()
+
+
 def period(request: Request, c=None) -> tuple[str, str]:
-    """[d1, d2] from ?d1&d2, or the single day ?date, or today."""
+    """[d1, d2] from ?d1&d2, or the single day ?date, or the day the reports are collected for."""
     p = request.query_params
-    d1 = p.get("d1") or p.get("date") or today().isoformat()
+    d1 = p.get("d1") or p.get("date") or due_day()
     d2 = p.get("d2") or p.get("date") or d1
     try:
         a, b = date.fromisoformat(d1), date.fromisoformat(d2)
@@ -282,7 +291,8 @@ def api_me(request: Request):
         st = all_settings(c)
         return {"id": u["id"], "login": u["login"], "name": u["name"], "role": u["role"], "role_label": auth.ROLES[u["role"]], "regions": u["regions"],
                 "can_manage_users": bool(u["can_manage_users"]) or auth.is_super(u), "can_manage_territories": auth.can_territories(u), "can_edit_reports": bool(u["can_edit_reports"]) and auth.can_write(u),
-                "today": today().isoformat(), "bot": tg.bot_username() if tg.configured() else "", "bot_configured": tg.configured(),
+                "today": today().isoformat(), "day": reports.due_day(st).isoformat(), "basis": "ch" if c.execute("SELECT 1 FROM indicators WHERE code=? AND active=1", (q8.FRESH,)).fetchone() else "flu",
+                "bot": tg.bot_username() if tg.configured() else "", "bot_configured": tg.configured(),
                 "thresholds": {"elevated": float(st["occ_elevated"]), "critical": float(st["occ_critical"])}, "org": st["org_title"],
                 "messages_unread": c.execute("SELECT COUNT(*) FROM ministry_messages WHERE read_at='' AND direction='in' AND hidden=0").fetchone()[0] if auth.is_super(u) else 0,
                 "proposals_new": proposals_new(c, u)}
@@ -651,7 +661,7 @@ def api_alerts(request: Request, ref: str | None = None):
         lang = web_lang(request)
         out = forecast.alerts(c, u, ref, lang)
         if auth.can_write(u):
-            out += forecast.missing_reports_alerts(c, u, ref or today().isoformat(), lang=lang)
+            out += forecast.missing_reports_alerts(c, u, ref or due_day(), lang=lang)
         return {"items": out}
     finally:
         c.close()
@@ -662,7 +672,7 @@ def api_control(request: Request, date_: str | None = None):
     u = need_write(request)
     f = filters(request)
     check_scope_filters(u, f)
-    d = request.query_params.get("date") or today().isoformat()
+    d = request.query_params.get("date") or due_day()
     c = connect()
     try:
         return reports.control(c, u, d, lang=web_lang(request), **f)
@@ -1924,7 +1934,7 @@ async def api_notify_remind(request: Request):
     b = await jbody(request)
     rid = q_int(b.get("region_id"))
     check_region(u, rid)
-    d = str(b.get("date") or today().isoformat())
+    d = str(b.get("date") or due_day())
     reports.parse_date(d)
     def work():
         c = connect()
@@ -1966,7 +1976,7 @@ def api_backup(request: Request):
 
 # ---------------------------------------------------------------- exports
 def _cov_period(d1: str, d2: str) -> tuple[str, str]:
-    t = today()
+    t = date.fromisoformat(due_day())
     a = reports.parse_date(d1).isoformat() if d1 else (t - timedelta(days=6)).isoformat()
     b = reports.parse_date(d2).isoformat() if d2 else t.isoformat()
     if a > b:

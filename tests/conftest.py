@@ -8,8 +8,12 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "q8: the test works with the questionnaire about yesterday (version 8)")
+
+
 @pytest.fixture()
-def env(monkeypatch):
+def env(monkeypatch, request):
     d = tempfile.mkdtemp()
     monkeypatch.setenv("DATA_DIR", d)
     monkeypatch.setenv("APP_PASSWORD", "secret123")
@@ -21,6 +25,9 @@ def env(monkeypatch):
     for m in [m for m in sys.modules if m == "app" or m.startswith("app.")]:
         del sys.modules[m]
     from app import db
+    if not request.node.get_closest_marker("q8"):              # these tests are about the questionnaire of 22 questions: its reports stay in the database for ever and must be read as before; the new one is tested in test_q8.py
+        monkeypatch.setattr(db, "real_v8", db.questionnaire_v8, raising=False)      # for the tests of the change itself
+        monkeypatch.setattr(db, "questionnaire_v8", lambda c: None)
     db.init_db()
     with db.tx() as c:
         c.execute("UPDATE settings SET value='ru' WHERE key='default_lang'")   # the tests were written in Russian; the default for new databases is Uzbek (tested separately)

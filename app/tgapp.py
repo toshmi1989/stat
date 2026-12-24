@@ -7,12 +7,13 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import timedelta
 from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from . import bot, ems, reports, rules, tg
+from . import bot, ems, q8, reports, rules, tg
 from .db import all_settings, connect, now, today, tx
 from .translit import lat
 
@@ -66,12 +67,16 @@ def _name(row, lang: str, base: str = "name") -> str:
 
 
 def questions(c, lang: str) -> list[dict]:
-    """The switched-on questions in their order, in the language of the person: code, group, text, hint, the question it adds to."""
+    """The switched-on questions in their order, in the language of the person: code, group, text, hint, the question it adds to, whether it is about the whole day or about its end,
+    and the answers that make it 0 without asking."""
     out = []
-    for r in c.execute("SELECT code, grp, name_ru, name_uz, hint_ru, hint_uz, required, parent_code FROM indicators WHERE active=1 ORDER BY sort"):
+    rows = c.execute("SELECT code, grp, name_ru, name_uz, short_ru, short_uz, hint_ru, hint_uz, required, parent_code, agg FROM indicators WHERE active=1 ORDER BY sort").fetchall()
+    active = {r["code"] for r in rows}
+    for r in rows:
         uz = lang == "uz"
         out.append({"code": r["code"], "grp": r["grp"], "name": (lat(r["name_uz"]) if uz and r["name_uz"] else r["name_ru"]),
-                    "hint": (lat(r["hint_uz"]) if uz else r["hint_ru"]) if (r["hint_uz"] if uz else r["hint_ru"]) else "", "required": bool(r["required"]), "parent": r["parent_code"]})
+                    "hint": (lat(r["hint_uz"]) if uz else r["hint_ru"]) if (r["hint_uz"] if uz else r["hint_ru"]) else "", "required": bool(r["required"]), "parent": r["parent_code"],
+                    "short": (lat(r["short_uz"]) if uz else r["short_ru"]) or "", "flow": r["agg"] == "sum", "zero": q8.zero_when(r["code"], r["parent_code"], active)})
     return out
 
 
@@ -134,7 +139,7 @@ async def start(request: Request):
         if not cur and len(facs) == 1:
             cur = facs[0]["id"]
         return {"current": cur or 0, "lang": lang, "name": " ".join(x for x in (u["first_name"], u["last_name"]) if x), "facilities": facs, "questions": questions(c, lang),
-                "dates": [d.isoformat() for d in reports.allowed_dates(st)], "today": today().isoformat(),
+                "dates": [d.isoformat() for d in reports.allowed_dates(st)], "today": today().isoformat(), "yesterday": (today() - timedelta(days=1)).isoformat(), "passport": q8.PASSPORT,
                 "note": {"enabled": st["note_enabled"] == "1", "max": bot.NOTE_MAX}, "ems": bool(ems.user_regions(c, u["tg_id"]))}
     return _call(request, body, fn)
 
@@ -158,11 +163,13 @@ async def form(request: Request):
             dates = reports.allowed_dates(st)
             raise reports.ReportError(f"За эту дату отчёт отправить нельзя: можно с {dates[-1].isoformat()} по {dates[0].isoformat()}", 422)
         if rep:
-            out.update(exists=True, can_edit=reports.user_can_edit(rep, st), values=reports.values_of(c, rep["id"]), version=rep["version"], sent=rep["submitted_at"][:16],
+            out.update(exists=True, can_edit=reports.user_can_edit(rep, st), values=reports.answers_of(c, rep), version=rep["version"], sent=rep["submitted_at"][:16],
                        returned=rep["return_reason"] if rep["status"] == "returned" else "")
         prev = c.execute("SELECT id, report_date FROM reports WHERE facility_id=? AND report_date<? ORDER BY report_date DESC LIMIT 1", (fid, d)).fetchone()
         if prev:
-            out.update(prev=reports.values_of(c, prev["id"]), prev_date=prev["report_date"])
+            out.update(prev=reports.answers_of(c, prev), prev_date=prev["report_date"])
+        beds, since = q8.passport(c, fid, d)                                  # the beds are asked once; after that they are carried over, and looked at again with the first report of a month
+        out.update(beds=beds, beds_date=since, beds_check=bool(beds) and since[:7] != d[:7])
         return out
     return _call(request, body, fn)
 
