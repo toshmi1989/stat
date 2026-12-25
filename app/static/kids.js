@@ -7,10 +7,9 @@ const kidsOn = v => (v && v.basis ? v.basis : BASIS || (typeof ME !== "undefined
 const basisOf = rows => { const b = rows.filter(x => x.reported).map(x => x.values.basis); return b.includes("ch") ? "ch" : b.length ? "flu" : ME.basis; };
 
 const KIDS_KPI = [["reported", T("Сдали отчёт"), "✅", "ok"], ["visits_flu", T("Обращения: грипп и ОРВИ"), "🚶", "pri"], ["som_new", T("Поступили дети за сутки"), "🏥", "pur"],
-  ["som_total", T("Соматические дети в больницах"), "🧒", "warn"], ["som_extreme", T("Крайне тяжёлые вне реанимации"), "🚨", "bad"], ["preg_now", T("Беременные с гриппом и ОРВИ"), "🤰", "warn"]];
+  ["som_extreme", T("Крайне тяжёлые вне реанимации"), "🚨", "bad"], ["preg_now", T("Беременные с гриппом и ОРВИ"), "🤰", "warn"]];
 function kidsKpi(key, k) {                                   // the value of a card and the figure that explains it
   const t = k.totals, n = (v, s) => v == null ? "—" : `<span data-count="${v}">${num(v)}</span>${s ? `<small class="muted kd-s">${s}</small>` : ""}`;
-  if (key === "som_total") return n(t.som_total, t.icu_som == null ? "" : T("из них в реанимации {n}", { n: num(t.icu_som) }));
   if (key === "som_extreme") return n(t.som_extreme, t.som_severe == null ? "" : T("тяжёлых {n}", { n: num(t.som_severe) }));
   if (key === "preg_now") return n(t.preg_now, t.preg_heavy == null ? "" : T("тяжёлых {n}", { n: num(t.preg_heavy) }));
   return "";
