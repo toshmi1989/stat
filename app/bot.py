@@ -216,6 +216,8 @@ T["ru"].update({
     "preapproved": "✅ Вам уже открыт доступ: <b>{where}</b>.\nНажмите «Отправить сводку», запрос не нужен.",
     "m_dl": "📥 Скачать сводку", "dl_pick": "Что скачать?", "dl_region": "📍 Регион: {name}", "dl_fac": "🏥 {name}",
     "dl_date": "📅 <b>За какую дату</b> скачать сводку ({scope})?\nНажмите «Сегодня» или напишите дату, например <b>15.11</b> или <b>14.11.2026</b>.",
+    "dl_date_y": "📅 <b>За какую дату</b> скачать сводку ({scope})?\nСегодня сдают сводку <b>за вчерашний день</b>. Нажмите «Вчера» или напишите дату, например <b>15.11</b> или <b>14.11.2026</b>.",
+    "dl_early": "Сводки за <b>{date}</b> ещё не сданы: срок — <b>{until}</b>.\nСейчас собирают сводки за <b>{due}</b>, их можно скачать:",
     "dl_today": "📅 Сегодня, {d}", "dl_fmt": "<b>{scope}</b>, {date}\nВ каком виде прислать?", "dl_none": "За <b>{date}</b> по «{scope}» сводок ещё нет: нечего скачивать.",
     "dl_caption": "📥 Сводка: <b>{scope}</b>\nДата: {date}\nОтправлено учреждений: {n}", "dl_fail": "⚠️ Не удалось отправить файл: {why}", "dl_wait": "⏳ Готовлю файл…",
 })
@@ -231,6 +233,8 @@ T["uz"].update({
     "preapproved": "✅ Sizga allaqachon ruxsat berilgan: <b>{where}</b>.\n«Kundalik ma’lumot yuborish» tugmasini bosing, so‘rov yuborish shart emas.",
     "m_dl": "📥 Маълумотни юклаб олиш", "dl_pick": "Нимани юклаб оламиз?", "dl_region": "📍 Вилоят: {name}", "dl_fac": "🏥 {name}",
     "dl_date": "📅 Маълумотни <b>қайси санага</b> юклаб оламиз ({scope})?\n«Бугун» тугмасини босинг ёки санани ёзинг, масалан <b>15.11</b> ёки <b>14.11.2026</b>.",
+    "dl_date_y": "📅 Маълумотни <b>қайси санага</b> юклаб оламиз ({scope})?\nБугун <b>кечаги кун учун</b> маълумот топширилади. «Кеча» тугмасини босинг ёки санани ёзинг, масалан <b>15.11</b> ёки <b>14.11.2026</b>.",
+    "dl_early": "<b>{date}</b> учун маълумот ҳали топширилмаган: муддати — <b>{until}</b>.\nҲозир <b>{due}</b> учун маълумот йиғилмоқда, уни юклаб олиш мумкин:",
     "dl_today": "📅 Бугун, {d}", "dl_fmt": "<b>{scope}</b>, {date}\nҚандай кўринишда юборай?", "dl_none": "<b>{date}</b> санаси учун «{scope}» бўйича маълумот ҳали йўқ.",
     "dl_caption": "📥 Маълумот: <b>{scope}</b>\nСана: {date}\nЮборган муассасалар: {n}", "dl_fail": "⚠️ Файлни юбориб бўлмади: {why}", "dl_wait": "⏳ Файл тайёрланмоқда…",
 })
@@ -772,7 +776,23 @@ def ask_download_date(c, user, chat, scope: str) -> None:
     if not sc:
         return tg.send(chat, t(lang, "fail", msg="Нет доступа"))
     set_state(c, user["tg_id"], "dl_date", {"scope": scope})
-    tg.send(chat, t(lang, "dl_date", scope=esc(sc[2])), ik([[btn(t(lang, "dl_today", d=today().strftime("%d.%m")), f"dd:{scope}:{today().isoformat()}")]]))
+    due = reports.due_day(all_settings(c))                              # today, or yesterday when the reports are collected the next morning
+    tg.send(chat, t(lang, "dl_date" if due == today() else "dl_date_y", scope=esc(sc[2])), ik([[download_button(lang, scope, due)]]))
+
+
+def download_button(lang: str, scope: str, due: date) -> dict:
+    return btn(t(lang, "dl_today" if due == today() else "yday_btn", d=due.strftime("%d.%m")), f"dd:{scope}:{due.isoformat()}")
+
+
+def download_early(c, chat, lang: str, sc, scope: str, d: date) -> bool:
+    """The day is over the one the reports are collected for now and nobody has reported it yet: say when it is due and offer the day there is. True when it was said."""
+    from . import stats
+    st = all_settings(c)
+    due = reports.due_day(st)
+    if not due < d <= today() or stats.kpis(c, sc[0], d.isoformat(), d.isoformat(), **sc[1])["reported"]:
+        return False
+    tg.send(chat, t(lang, "dl_early", date=d.strftime("%d.%m"), until=reports.deadline(st, d).strftime("%d.%m, %H:%M"), due=due.strftime("%d.%m")), ik([[download_button(lang, scope, due)]]))
+    return True
 
 
 def download_format(c, user, chat, scope: str, d: str) -> None:
@@ -780,6 +800,8 @@ def download_format(c, user, chat, scope: str, d: str) -> None:
     sc = scope_of(c, user, scope)
     if not sc:
         return tg.send(chat, t(lang, "fail", msg="Нет доступа"))
+    if download_early(c, chat, lang, sc, scope, reports.parse_date(d)):
+        return
     set_state(c, user["tg_id"])
     tg.send(chat, t(lang, "dl_fmt", scope=esc(sc[2]), date=d), ik([[btn("📊 Excel", f"dx:{scope}:{d}:xlsx"), btn("📄 PDF", f"dx:{scope}:{d}:pdf")]]))
 
@@ -797,6 +819,8 @@ def deliver_download(c, user, chat, scope: str, d: str, fmt: str) -> None:
         return tg.send(chat, t(lang, "bad_date"))
     if dd > today():
         return tg.send(chat, t(lang, "date_future"))
+    if download_early(c, chat, lang, sc, scope, dd):
+        return
     n = stats.kpis(c, pseudo, d, d, **flt)["reported"]
     if not n:
         return tg.send(chat, t(lang, "dl_none", date=d, scope=esc(title)))
