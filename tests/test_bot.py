@@ -387,6 +387,31 @@ def test_download_for_person_with_facility_only(bot):
     assert "Моя" in text and "Чужая" not in text
 
 
+def test_download_offers_yesterday_when_the_reports_come_the_next_morning(bot):
+    from app.db import tx
+    f = make_facility(1, fac="A1")
+    put_report(f, "2026-02-09", visits=11)
+    region_user(800803)
+    with tx() as c:
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('deadline_day_offset','1'),('deadline_time','10:00')")
+    DOCS.clear()
+    msg(bot, 800803, "📥 Скачать сводку")
+    assert "dd:r1:2026-02-09" in kb_of(800803) and "dd:r1:2026-02-10" not in kb_of(800803) and "за вчерашний день" in last(800803)
+    for ask in (lambda: msg(bot, 800803, "сегодня"), lambda: cb(bot, 800803, "dd:r1:2026-02-10"), lambda: cb(bot, 800803, "dx:r1:2026-02-10:xlsx")):       # typed, or an old button in the chat
+        ask()
+        assert "11.02, 10:00" in last(800803) and "dd:r1:2026-02-09" in kb_of(800803) and DOCS == []
+    cb(bot, 800803, "dd:r1:2026-02-09")
+    cb(bot, 800803, "dx:r1:2026-02-09:xlsx")
+    assert DOCS[-1][2] == "flu_2026-02-09.xlsx" and "Отправлено учреждений: 1" in DOCS[-1][3]
+    put_report(f, "2026-02-10", visits=12)                 # somebody has reported today already: it can be downloaded
+    cb(bot, 800803, "dd:r1:2026-02-10")
+    assert "dx:r1:2026-02-10:xlsx" in kb_of(800803)
+    with tx() as c:
+        c.execute("UPDATE tg_users SET lang='uz' WHERE tg_id=800803")
+    msg(bot, 800803, "📥 Маълумотни юклаб олиш")
+    assert "dd:r1:2026-02-09" in kb_of(800803) and "kechagi kun uchun" in last(800803)
+
+
 def test_questionnaire_in_uzbek_latin_with_clear_questions_and_limits(bot):
     from app.db import connect, tx
     f = make_facility()
